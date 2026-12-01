@@ -86,6 +86,85 @@
  "spots": [],
  "houses": [],
  "trees": null,
- "neighborhood": [],
+ "neighborhood": [
+  {
+   "name": "בניין ברחוב כנען",
+   "file": "assets/neighborhood/בניין ברחוב כנען.jpg",
+   "u": 0.45462,
+   "v": 0.40496
+  },
+  {
+   "name": "בניין בשדרות שמעון פרס",
+   "file": "assets/neighborhood/בניין בשדרות שמעון פרס.jpg",
+   "u": 0.64612,
+   "v": 0.63072
+  },
+  {
+   "name": "בניינים ברחוב חרמון",
+   "file": "assets/neighborhood/בניינים ברחוב חרמון.jpg",
+   "u": 0.59014,
+   "v": 0.27908
+  },
+  {
+   "name": "הבניינים של השכונה",
+   "file": "assets/neighborhood/הבניינים של השכונה.jpg",
+   "u": 0.55934,
+   "v": 0.4218
+  },
+  {
+   "name": "הפארק של השכונה",
+   "file": "assets/neighborhood/הפארק של השכונה.jpg",
+   "u": 0.53407,
+   "v": 0.43396
+  },
+  {
+   "name": "הרחוב הראשי בשקיעה",
+   "file": "assets/neighborhood/הרחוב הראשי בשקיעה.jpg",
+   "u": 0.54944,
+   "v": 0.39789
+  },
+  {
+   "name": "מגדלי השכונה",
+   "file": "assets/neighborhood/מגדלי השכונה.jpg",
+   "u": 0.56559,
+   "v": 0.44561
+  },
+  {
+   "name": "סוף רחוב חרמון",
+   "file": "assets/neighborhood/סוף רחוב חרמון.jpg",
+   "u": 0.59014,
+   "v": 0.27908
+  },
+  {
+   "name": "פינת רחוב חרמון",
+   "file": "assets/neighborhood/פינת רחוב חרמון.jpg",
+   "u": 0.59014,
+   "v": 0.27908
+  },
+  {
+   "name": "רחוב חרמון",
+   "file": "assets/neighborhood/רחוב חרמון.jpg",
+   "u": 0.59014,
+   "v": 0.27908
+  },
+  {
+   "name": "רחוב כנען",
+   "file": "assets/neighborhood/רחוב כנען.jpg",
+   "u": 0.45462,
+   "v": 0.40496
+  },
+  {
+   "name": "שביל בין הבניינים",
+   "file": "assets/neighborhood/שביל בין הבניינים.jpg",
+   "u": 0.51189,
+   "v": 0.41552
+  },
+  {
+   "name": "שדרות שמעון פרס",
+   "file": "assets/neighborhood/שדרות שמעון פרס.jpg",
+   "u": 0.64612,
+   "v": 0.63072
+  }
+ ],
  "hiddenBuildings": []
 }
