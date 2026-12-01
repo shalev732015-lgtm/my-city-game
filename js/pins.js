@@ -61,6 +61,7 @@ export class Pins {
         if (p) {
           const [u, v] = this.app.toUV(p.x, p.z);
           item.place.u = +u.toFixed(5); item.place.v = +v.toFixed(5);
+          delete item.place.autoPark;
         }
       }
     });

@@ -16,5 +16,6 @@
 4. commit ו-push ל-`main`.
 
 ## נתונים
-- `data/osm.json`: נוצר ע"י `python3 tools/fetch_osm.py` מ-Overpass API (צריך שהרשת תאפשר `overpass-api.de` או `overpass.private.coffee`). © OpenStreetMap contributors (ODbL). חובה להשאיר את הקרדיט במשחק.
+- `data/osm.json`: נוצר ע"י `OSM_SOURCE=api python3 tools/fetch_osm.py` (ה-API הרשמי, `api.openstreetmap.org`; Overpass לא עונה מהענן). האזור קבוע ב-`DEFAULT_BBOX`. © OpenStreetMap contributors (ODbL). חובה להשאיר את הקרדיט במשחק.
+- סגנון הבניינים (`js/osm.js`) מבוסס על תמונות השכונה: מגדלי מגורים של 10–14 קומות, אבן לבנה-אפורה עם לוחות כהים, מרפסות זכוכית, גג שטוח עם מעקה, קומת גג ופרגולה. הפארק המרכזי בנוי כמו ההדמיה "הפארק של השכונה".
 - `places.json`: מבנים מיוחדים (`buildings` = מזהי בניינים ב-OSM), מקומות בשכונה, יישור תצלום הלווין (`satellite`), בניינים מוסתרים, ובתים ועצים נוספים.

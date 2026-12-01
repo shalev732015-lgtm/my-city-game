@@ -271,10 +271,12 @@ function buildFromOSM(spec, osm) {
   const g = new THREE.Group();
   const wm = new THREE.Mesh(walls, osm.wallMat.clone());
   const rm = new THREE.Mesh(roofs, osm.roofMat.clone());
-  wm.material.emissiveMap = null; // שהזוהר יכסה את כל הקיר
   for (const m of [wm, rm]) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
+  const details = osm.buildDetails(tinted);
+  details.traverse((o) => { o.userData.noGlow = true; });
+  g.add(details);
   let cx = 0, cz = 0, n = 0, h = 0;
-  for (const b of infos) { for (const p of b.p) { cx += p[0]; cz += p[1]; n++; } h = Math.max(h, b.h + (b.gable ? 4 : 0)); }
+  for (const b of infos) { for (const p of b.p) { cx += p[0]; cz += p[1]; n++; } h = Math.max(h, b.top || b.h); }
   cx /= n; cz /= n;
   let radius = 0, maxX = -Infinity;
   for (const b of infos) for (const p of b.p) { radius = Math.max(radius, Math.hypot(p[0] - cx, p[1] - cz)); maxX = Math.max(maxX, p[0]); }
@@ -341,7 +343,7 @@ export class Specials {
     group.traverse((o) => {
       if (o.isMesh && o !== ring) {
         if (!model.fixed) o.material = o.material.clone();
-        if (o.material.emissive) mats.push(o.material);
+        if (o.material.emissive && !o.userData.noGlow) mats.push(o.material);
         o.userData.specialId = spec.id;
       }
     });
@@ -404,7 +406,17 @@ export class Specials {
       it.hover += (it.hoverTarget - it.hover) * Math.min(1, dt * 8);
       const pulse = 0.5 + 0.5 * Math.sin(t * 5);
       const glow = it.hover * (0.22 + 0.18 * pulse);
-      for (const m of it.mats) { m.emissive.setRGB(1, 0.85, 0.4); m.emissiveIntensity = glow; }
+      const night = this.app.windowGlow || 0;
+      for (const m of it.mats) {
+        if (m.emissiveMap) {
+          // קיר עם חלונות: בלילה החלונות דולקים, ובריחוף הם מאירים עוד יותר
+          if (glow > 0.01) m.emissive.setRGB(1, 0.85, 0.4); else m.emissive.set('#ffcf6e');
+          m.emissiveIntensity = Math.max(night, glow * 4);
+        } else {
+          m.emissive.setRGB(1, 0.85, 0.4);
+          m.emissiveIntensity = glow;
+        }
+      }
       it.ring.material.opacity = 0.18 + 0.12 * Math.sin(t * 2) + it.hover * 0.5;
       const rs = 1 + it.hover * 0.06 * pulse;
       it.ring.scale.set(rs, rs, rs);

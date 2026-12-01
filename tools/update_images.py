@@ -57,6 +57,21 @@ def point_in_poly(x, z, p):
     return inside
 
 
+def line_len(p):
+    return sum(math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]) for i in range(1, len(p)))
+
+
+def point_along(p, t):
+    target, acc = line_len(p) * t, 0
+    for i in range(1, len(p)):
+        d = math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1])
+        if acc + d >= target:
+            f = (target - acc) / d if d else 0
+            return p[i - 1][0] + (p[i][0] - p[i - 1][0]) * f, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * f
+        acc += d
+    return p[-1][0], p[-1][1]
+
+
 def centroid(p):
     return sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p)
 
@@ -69,24 +84,38 @@ def main():
     report = []
 
     # ---------- מועמדים לפי שם מ-OpenStreetMap ----------
+    # מועמד = (שם, x, z, קו הרחוב או None)
     cands = []
+    parks = []
     if osm:
         for p in osm.get("pois", []):
-            cands.append((p["n"], p["p"][0], p["p"][1]))
+            cands.append((p["n"], p["p"][0], p["p"][1], None))
+        streets = {}
         for r in osm.get("roads", []):
-            if r.get("n") and len(r["p"]) > 1:
-                m = r["p"][len(r["p"]) // 2]
-                cands.append((r["n"], m[0], m[1]))
+            if r.get("n") and len(r["p"]) > 1 and r["t"] not in ("footway", "path", "cycleway", "steps"):
+                streets.setdefault(r["n"], []).append(r["p"])
+        for n, polys in streets.items():
+            line = max(polys, key=line_len)  # הקטע הארוך ביותר של הרחוב
+            m = point_along(line, 0.5)
+            cands.append((n, m[0], m[1], line))
         for a in osm.get("areas", []):
             if a.get("n"):
-                cands.append((a["n"], *centroid(a["p"])))
+                cands.append((a["n"], *centroid(a["p"]), None))
+        parks = sorted([a for a in osm.get("areas", []) if a["t"] == "park"], key=lambda a: -abs(signed_area(a["p"])))
+
+    used = {}
 
     def locate(name):
         q = norm(name)
         if not q:
             return None
+        # "פארק" / "גינה" → הפארק הגדול של השכונה
+        if parks and any(w in q for w in ("פארק", "גינה", "גן ציבורי")):
+            k = used.get("park", 0); used["park"] = k + 1
+            cx, cz = centroid(parks[0]["p"])
+            return (cx + 12 * math.cos(k * 2.4) * (k > 0), cz + 12 * math.sin(k * 2.4) * (k > 0), "הפארק הגדול")
         best, score = None, 0
-        for n, x, z in cands:
+        for n, x, z, line in cands:
             c = norm(n)
             if not c:
                 continue
@@ -98,8 +127,16 @@ def main():
                 qa, ca = set(q.split()), set(c.split())
                 s = 60 * len(qa & ca) / max(len(qa), 1) if qa & ca else 0
             if s > score:
-                best, score = (x, z, n), s
-        return best if score >= 55 else None
+                best, score = (x, z, n, line), s
+        if score < 55:
+            return None
+        x, z, n, line = best
+        if line:
+            # כמה מקומות על אותו רחוב – מתפזרים לאורכו
+            k = used.get(n, 0); used[n] = k + 1
+            t = 0.04 if "פינת" in q else 0.96 if "סוף" in q else [0.5, 0.3, 0.7, 0.18, 0.82, 0.4, 0.6][k % 7]
+            x, z = point_along(line, t)
+        return (x, z, n)
 
     # ---------- מבנים מיוחדים: תמונות + קישור לבניין ----------
     specials = places.get("specials", [])
@@ -138,6 +175,14 @@ def main():
     nb_dir = ROOT / "assets" / "neighborhood"
     files = sorted([f for f in nb_dir.iterdir() if f.suffix.lower() in IMG_EXT], key=lambda f: f.name) if nb_dir.exists() else []
     old = {n["file"]: n for n in places.get("neighborhood", [])}
+    # סיכות שנערמו בדיוק על אותה נקודה הונחו אוטומטית ולא הוזזו ביד – ממקמים אותן מחדש
+    spots = {}
+    for n in old.values():
+        spots.setdefault((n["u"], n["v"]), []).append(n["file"])
+    for files_at in spots.values():
+        if len(files_at) > 1:
+            for f in files_at:
+                old.pop(f)
     new_list = []
     unplaced = 0
     for f in files:
@@ -148,6 +193,10 @@ def main():
             entry["name"] = name
         else:
             hit = locate(name)
+            if hit and hit[2] == "הפארק הגדול":
+                entry_extra = {"autoPark": True}  # המשחק ישים אותה על השביל בפארק
+            else:
+                entry_extra = {}
             if hit:
                 u, v = to_uv(hit[0], hit[1])
                 report.append(f"📍 {name} → נמצא ב-OSM ({hit[2]})")
@@ -157,7 +206,7 @@ def main():
                 u, v = round(cu + math.cos(ang) * r, 5), round(cv + math.sin(ang) * r, 5)
                 unplaced += 1
                 report.append(f"📍 {name} → לא נמצא, הונח ליד מרכז השכונה (אפשר לגרור בעורך)")
-            entry = {"name": name, "file": rel, "u": u, "v": v}
+            entry = {"name": name, "file": rel, "u": u, "v": v, **entry_extra}
         new_list.append(entry)
     for gone in set(old) - {e["file"] for e in new_list}:
         report.append(f"🗑️ {old[gone]['name']} הוסר (התמונה נמחקה)")

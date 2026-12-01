@@ -160,7 +160,8 @@ button { font-family: inherit; cursor: pointer; }
   transition: transform .12s;
 }
 .round-btn:nth-child(2) { background: linear-gradient(#a8dcff, #4fb3ff); box-shadow: 0 4px 0 #2a7fc0, var(--shadow); }
-.round-btn:nth-child(3) { background: linear-gradient(#b8f0b0, #5cc26b); box-shadow: 0 4px 0 #3a8f45, var(--shadow); }
+.round-btn#btn-night { background: linear-gradient(#b9a8ff, #6c5ce7); box-shadow: 0 4px 0 #4834d4, var(--shadow); }
+.round-btn:nth-child(4) { background: linear-gradient(#b8f0b0, #5cc26b); box-shadow: 0 4px 0 #3a8f45, var(--shadow); }
 .round-btn:active { transform: translateY(3px) scale(.95); }
 .round-btn.on { outline: 4px solid #ff6b35; }
 

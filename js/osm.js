@@ -4,7 +4,11 @@ import * as THREE from 'three';
 import { makeRng } from './util.js';
 import { WALL_COLORS, ROOF_COLORS } from './town.js';
 
-const FLAT_ROOFS = ['#f3efe4', '#e6e1d6', '#dfe6ea', '#ffe3b8', '#d9f2cf', '#ffd6cc', '#d8e8ff', '#f6e7ff', '#fff3b0', '#ececec'];
+// צבעים של השכונה האמיתית: אבן בהירה לבנה-אפורה, גגות אפורים בהירים
+const STONE = ['#f3f2ee', '#ebeae5', '#f0eee8', '#e6e5e0', '#eeece4'];
+const FLAT_ROOFS = ['#d9d8d3', '#cfd0cc', '#dedcd5', '#d3d5d6'];
+const BAY = 12.8; // רוחב האריח של החזית (4 עמודות חלונות)
+const FLOOR = 3.1;
 const ROAD_W = {
   motorway: 16, trunk: 14, primary: 12, secondary: 11, tertiary: 9, unclassified: 7, residential: 7,
   living_street: 6, service: 4.5, pedestrian: 5, track: 3, footway: 2, path: 2, cycleway: 2, steps: 2,
@@ -57,6 +61,26 @@ export function pointInPoly(x, z, p) {
   }
   return inside;
 }
+// הנקודה בתוך המצולע שהכי רחוקה מהשוליים (חיפוש ברשת של 4 מ')
+export function deepestPoint(p) {
+  const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
+  let best = null, bestD = -1;
+  for (let x = Math.min(...xs) + 2; x < Math.max(...xs); x += 4) {
+    for (let z = Math.min(...zs) + 2; z < Math.max(...zs); z += 4) {
+      if (!pointInPoly(x, z, p)) continue;
+      let d = Infinity;
+      for (let i = 0; i < p.length; i++) {
+        const a = p[i], b = p[(i + 1) % p.length];
+        const dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L));
+        d = Math.min(d, Math.hypot(a[0] + t * dx - x, a[1] + t * dz - z));
+      }
+      if (d > bestD + 1e-9) { bestD = d; best = [x, z]; }
+    }
+  }
+  return best || [xs[0], zs[0]];
+}
+
 function polyLength(p) {
   let L = 0;
   for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
@@ -81,27 +105,59 @@ function pointAlong(p, t) {
   return { x: p[n][0], z: p[n][1], ang: 0 };
 }
 
-// אריח חלון אחד לכל קומה – חוזר על עצמו לאורך הקירות
-function windowTile(glow) {
-  const S = 64;
+// אריח חזית: קומה אחת, 4 עמודות – אבן לבנה, לוחות אפורים כהים וחלונות כהים (כמו המגדלים בשכונה)
+function facadeTile(glow) {
+  const Wd = 256, Hd = 64;
   const cv = document.createElement('canvas');
-  cv.width = S; cv.height = S;
+  cv.width = Wd; cv.height = Hd;
   const ctx = cv.getContext('2d');
-  ctx.fillStyle = glow ? '#000' : '#fff';
-  ctx.fillRect(0, 0, S, S);
+  const bw = Wd / 4;
   if (glow) {
-    ctx.fillStyle = '#ffd27a';
-    ctx.fillRect(20, 18, 24, 26);
+    // 8 עמודות × 4 קומות של חלונות מוארים באקראי, כדי שלא כל הקומות ייראו אותו דבר
+    cv.width = 512; cv.height = 256;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 512, 256);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let f = 0; f < 4; f++) {
+      for (let i = 0; i < 8; i++) {
+        if (rnd() > 0.55) continue;
+        ctx.fillStyle = rnd() < 0.8 ? '#ffcf73' : '#bfe3ff';
+        const w = i % 2 ? 22 : 40;
+        ctx.fillRect(i * bw + (bw - w) / 2, f * 64 + 12, w, 38);
+      }
+    }
   } else {
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(17, 15, 30, 32);
-    ctx.fillStyle = '#6f9ac2'; ctx.fillRect(20, 18, 24, 26);
-    ctx.fillStyle = '#a9cbe8'; ctx.fillRect(20, 18, 10, 11);
-    ctx.fillStyle = 'rgba(0,0,0,0.13)'; ctx.fillRect(16, 47, 32, 4);
+    // אבן לבנה עם פוגות
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, Wd, Hd);
+    ctx.strokeStyle = 'rgba(150,150,145,0.35)'; ctx.lineWidth = 1;
+    for (let y = 16; y < Hd; y += 16) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(Wd, y); ctx.stroke(); }
+    // לוחות אפורים כהים בעמודות 1 ו-3
+    ctx.fillStyle = '#6a6f76';
+    ctx.fillRect(bw + 6, 0, bw - 12, Hd);
+    ctx.fillRect(3 * bw + 10, 0, bw - 20, Hd);
+    ctx.strokeStyle = 'rgba(40,44,50,0.5)';
+    for (let y = 21; y < Hd; y += 21) { ctx.beginPath(); ctx.moveTo(bw + 6, y); ctx.lineTo(2 * bw - 6, y); ctx.stroke(); }
+    // חלונות כהים עם השתקפות
+    for (let i = 0; i < 4; i++) {
+      const w = i % 2 ? 22 : 40;
+      const x = i * bw + (bw - w) / 2;
+      ctx.fillStyle = '#2c3947'; ctx.fillRect(x, 12, w, 38);
+      ctx.fillStyle = 'rgba(160,195,225,0.45)'; ctx.fillRect(x, 12, w * 0.4, 16);
+      ctx.fillStyle = '#d9d9d4'; ctx.fillRect(x + w / 2 - 1, 12, 2, 38);
+    }
+    // פס לבן של רצפת הקומה
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, Hd - 5, Wd, 5);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(0, Hd - 6, Wd, 1);
   }
+  // פינה ריקה (לחלקים בלי חלונות: מעקה הגג, משולשי גמלון)
+  ctx.fillStyle = glow ? '#000' : '#ffffff';
+  ctx.fillRect(0, 0, 4, 4);
+  if (glow) ctx.fillRect(0, cv.height - 8, 8, 8);
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
+  if (glow) t.repeat.set(0.5, 0.25);
   return t;
 }
 
@@ -117,12 +173,108 @@ export class OSMWorld {
     this.special = new Set(); // בניינים ששייכים למבנה מיוחד – מצוירים בנפרד
 
     this.wallMat = new THREE.MeshLambertMaterial({
-      vertexColors: true, map: windowTile(false), emissiveMap: windowTile(true),
+      vertexColors: true, map: facadeTile(false), emissiveMap: facadeTile(true),
       emissive: new THREE.Color('#ffcf6e'), emissiveIntensity: 0,
     });
     this.roofMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this._prepBuildings();
     this._prepRoads();
+    this._prepPark();
+    scene.add(this.parkDecor());
+  }
+
+  // ---------- הפארק המרכזי (כמו בהדמיה של השכונה) ----------
+  _prepPark() {
+    const parks = this.data.areas.filter((a) => a.t === 'park').sort((a, b) => Math.abs(signedArea(b.p)) - Math.abs(signedArea(a.p)));
+    if (!parks.length) return;
+    const poly = parks[0].p;
+    let cx = 0, cz = 0; // eslint-disable-line prefer-const
+    for (const q of poly) { cx += q[0]; cz += q[1]; }
+    cx /= poly.length; cz /= poly.length;
+    let sxx = 0, szz = 0, sxz = 0;
+    for (const q of poly) { const dx = q[0] - cx, dz = q[1] - cz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+    const ang = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+    // הנקודה הכי "עמוקה" בתוך הפארק (הפארק לא תמיד קמור)
+    [cx, cz] = deepestPoint(poly);
+    const ax = [Math.cos(ang), Math.sin(ang)], pp = [-Math.sin(ang), Math.cos(ang)];
+    const inside = (x, z) => pointInPoly(x, z, poly);
+    const P0 = (a, b) => [cx + ax[0] * a + pp[0] * b, cz + ax[1] * a + pp[1] * b];
+    // השביל הארוך: הקו הכי ארוך בכיוון הפארק שכולו בתוך הפארק
+    let best = { len: 0, b: 0, a0: 0, a1: 0 };
+    for (let b = -160; b <= 160; b += 4) {
+      let st = null;
+      for (let a = -500; a <= 500; a += 2) {
+        const [x, z] = P0(a, b);
+        if (inside(x, z) && inside(...P0(a, b - 5)) && inside(...P0(a, b + 5))) {
+          if (st === null) st = a;
+          if (a - st > best.len) best = { len: a - st, b, a0: st, a1: a };
+        } else st = null;
+      }
+    }
+    const mid = (best.a0 + best.a1) / 2;
+    [cx, cz] = P0(mid, best.b);
+    const half = best.len / 2;
+    const P = (a, b) => [cx + ax[0] * a + pp[0] * b, cz + ax[1] * a + pp[1] * b];
+    const fits = (x, z, r) => {
+      for (let i = 0; i < 12; i++) if (!inside(x + Math.cos(i * 0.5236) * r, z + Math.sin(i * 0.5236) * r)) return false;
+      return inside(x, z);
+    };
+    // השביל העגול מעץ – ליד השביל הארוך, רק אם נכנס כולו לפארק
+    let ring = null, side = 1;
+    for (const f of [0.3, 0.7, 0.5, 0.2, 0.8]) {
+      for (const sd of [1, -1]) {
+        const [x, z] = P(-half + best.len * f, 27 * sd);
+        if (!ring && fits(x, z, 22)) { ring = { c: [x, z], r: 17, w: 3.6 }; side = sd; }
+      }
+    }
+    // מקום פנוי ל"הבית בפארק" (מודל ברוחב ~34 מ')
+    let houseSpot = null;
+    for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+      for (const off of [32, 42, 52]) {
+        const [x, z] = P(-half + best.len * f, -off * side);
+        const clearRing = !ring || Math.hypot(x - ring.c[0], z - ring.c[1]) > ring.r + 24;
+        if (!houseSpot && clearRing && fits(x, z, 19)) houseSpot = [x, z];
+      }
+    }
+    this.park = {
+      poly, cx, cz, ax, pp, t0: half, t1: half, P, side, ring, houseSpot,
+      path: [P(-half + 2, 0), P(half - 2, 0)],
+    };
+  }
+
+  inPark(x, z) { return this.park && pointInPoly(x, z, this.park.poly); }
+
+  // מפרשי צל שחורים על עמודים, כמו בהדמיה
+  parkDecor() {
+    const g = new THREE.Group();
+    if (!this.park) return g;
+    const { P, t0, t1, side } = this.park;
+    const sailMat = new THREE.MeshLambertMaterial({ color: '#2f3539', transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
+    const poleMat = new THREE.MeshLambertMaterial({ color: '#555b60' });
+    const spots = [[-t0 * 0.55, 15 * side], [t1 * 0.6, -15 * side]];
+    for (const [a, b] of spots) {
+      const [x, z] = P(a, b);
+      if (!this.inPark(x, z)) continue;
+      const geo = new THREE.PlaneGeometry(16, 11, 6, 4).rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i) / 8, v = pos.getZ(i) / 5.5;
+        pos.setY(i, 4.2 - 1.4 * (1 - u * u) * (1 - v * v) + (u > 0 ? 0.8 : 0)); // שקוע באמצע
+      }
+      geo.computeVertexNormals();
+      const sail = new THREE.Mesh(geo, sailMat);
+      sail.position.set(x, 0, z);
+      sail.rotation.y = -Math.atan2(this.park.ax[1], this.park.ax[0]);
+      sail.castShadow = true;
+      g.add(sail);
+      for (const [px, pz] of [[-8, -5.5], [8, -5.5], [8, 5.5], [-8, 5.5]]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, px > 0 ? 5 : 4.2, 6), poleMat);
+        const v = new THREE.Vector3(px, (px > 0 ? 5 : 4.2) / 2, pz).applyAxisAngle(new THREE.Vector3(0, 1, 0), sail.rotation.y);
+        pole.position.set(x + v.x, v.y, z + v.z);
+        g.add(pole);
+      }
+    }
+    return g;
   }
 
   // ---------- הכנת הבניינים ----------
@@ -139,25 +291,31 @@ export class OSMWorld {
       let cx = 0, cz = 0;
       for (const q of p) { cx += q[0]; cz += q[1]; }
       cx /= p.length; cz /= p.length;
-      let levels = b.lv || (b.h ? b.h / 3.1 : 0);
+      // גובה: לפי OSM אם יש; אחרת – מגדלי מגורים של 10–14 קומות כמו בשכונה
+      const small = ['garage', 'garages', 'shed', 'roof', 'carport', 'hut', 'kiosk', 'service', 'transformer_tower'].includes(b.k);
+      const civic = ['school', 'kindergarten', 'commercial', 'retail', 'public', 'industrial', 'synagogue', 'civic'].includes(b.k);
+      let levels = b.lv || (b.h ? b.h / FLOOR : 0);
       if (!levels) {
-        if (['garage', 'garages', 'shed', 'roof', 'carport', 'hut', 'kiosk', 'service'].includes(b.k)) levels = 1;
-        else if (b.k === 'school') levels = rng.int(2, 3);
-        else if (area < 90) levels = rng.int(1, 2);
-        else if (area < 260) levels = rng.int(1, 3);
-        else if (area < 700) levels = rng.int(3, 6);
-        else levels = rng.int(4, 8);
+        if (small || area < 60) levels = 1;
+        else if (civic) levels = rng.int(2, 3);
+        else if (area < 150) levels = rng.int(2, 4);
+        else if (area < 280) levels = rng.int(7, 10);
+        else levels = rng.int(10, 14);
       }
-      const h = b.h || levels * 3.1 + 0.4;
-      const gable = p.length === 4 && isConvex(p) && area < 260 && levels <= 3 && b.k !== 'roof' && rng() < 0.8;
+      levels = Math.max(1, Math.round(levels));
+      const h = b.h || levels * FLOOR + 0.4;
+      const tower = levels >= 5 && !civic;
+      const gable = p.length === 4 && isConvex(p) && area < 160 && levels <= 2 && !civic && b.k !== 'roof' && rng() < 0.7;
       const info = {
-        id: b.id, p, A, area, cx, cz, h, levels, gable, name: b.n,
-        wall: new THREE.Color(WALL_COLORS[rng.int(0, WALL_COLORS.length - 1)]),
+        id: b.id, p, A, area, cx, cz, h, levels, gable, tower, name: b.n,
+        wall: new THREE.Color(gable ? WALL_COLORS[rng.int(0, WALL_COLORS.length - 1)] : civic ? '#efe6d4' : STONE[rng.int(0, STONE.length - 1)]),
         roof: new THREE.Color(gable ? ROOF_COLORS[rng.int(0, ROOF_COLORS.length - 1)] : FLAT_ROOFS[rng.int(0, FLAT_ROOFS.length - 1)]),
-        solar: !gable && area > 40 && area < 1200 && rng() < 0.65,
+        solar: !gable && !tower && area > 40 && area < 1200 && rng() < 0.6,
+        penthouse: tower && area > 150,
         minX: Math.min(...p.map((q) => q[0])), maxX: Math.max(...p.map((q) => q[0])),
         minZ: Math.min(...p.map((q) => q[1])), maxZ: Math.max(...p.map((q) => q[1])),
       };
+      info.top = h + (info.penthouse ? FLOOR : gable ? 4 : 1);
       info.index = this.buildings.length;
       this.buildings.push(info);
       this.byId.set(b.id, info);
@@ -207,7 +365,10 @@ export class OSMWorld {
 
     for (const b of list) {
       const p = b.p, n = p.length, h = b.h;
-      const outward = (dx, dz) => (b.A > 0 ? [dz, 0, -dx] : [-dz, 0, dx]);
+      const outward = (dx, dz) => {
+        const L = Math.hypot(dx, dz) || 1;
+        return b.A > 0 ? [dz / L, 0, -dx / L] : [-dz / L, 0, dx / L];
+      };
       // קירות
       let acc = 0;
       for (let i = 0; i < n; i++) {
@@ -216,7 +377,7 @@ export class OSMWorld {
         if (len < 0.01) continue;
         const want = outward(dx, dz);
         const A0 = [a[0], 0, a[1]], B0 = [c[0], 0, c[1]], A1 = [a[0], h, a[1]], B1 = [c[0], h, c[1]];
-        const u0 = acc / 3.2, u1 = (acc + len) / 3.2, vv = h / 3.1;
+        const u0 = acc / BAY, u1 = (acc + len) / BAY, vv = h / FLOOR;
         tri(W, A0, B0, B1, want, b.wall, b.index, [[u0, 0], [u1, 0], [u1, vv]]);
         tri(W, A0, B1, A1, want, b.wall, b.index, [[u0, 0], [u1, vv], [u0, vv]]);
         acc += len;
@@ -244,6 +405,37 @@ export class OSMWorld {
         for (const [i0, i1, i2] of faces) {
           tri(R, [p[i0][0], h, p[i0][1]], [p[i1][0], h, p[i1][1]], [p[i2][0], h, p[i2][1]], [0, 1, 0], b.roof, b.index);
         }
+        // מעקה בגג (קיר נמוך, משני הצדדים)
+        const ph = 1.0;
+        for (let i = 0; i < n; i++) {
+          const a = p[i], c = p[(i + 1) % n];
+          const o = outward(c[0] - a[0], c[1] - a[1]);
+          const A1 = [a[0], h, a[1]], B1 = [c[0], h, c[1]], A2 = [a[0], h + ph, a[1]], B2 = [c[0], h + ph, c[1]];
+          for (const want of [o, [-o[0], 0, -o[2]]]) {
+            tri(W, A1, B1, B2, want, b.wall, b.index);
+            tri(W, A1, B2, A2, want, b.wall, b.index);
+          }
+        }
+        // קומת גג נסוגה (פנטהאוז)
+        if (b.penthouse) {
+          const q = p.map((v) => [b.cx + (v[0] - b.cx) * 0.68, b.cz + (v[1] - b.cz) * 0.68]);
+          const top = h + FLOOR;
+          let acc2 = 0;
+          for (let i = 0; i < n; i++) {
+            const a = q[i], c = q[(i + 1) % n];
+            const dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz);
+            if (len < 0.01) continue;
+            const want = outward(dx, dz);
+            const u0 = acc2 / BAY, u1 = (acc2 + len) / BAY;
+            const A0 = [a[0], h, a[1]], B0 = [c[0], h, c[1]], A1 = [a[0], top, a[1]], B1 = [c[0], top, c[1]];
+            tri(W, A0, B0, B1, want, b.wall, b.index, [[u0, 0], [u1, 0], [u1, 1]]);
+            tri(W, A0, B1, A1, want, b.wall, b.index, [[u0, 0], [u1, 1], [u0, 1]]);
+            acc2 += len;
+          }
+          for (const [i0, i1, i2] of faces) {
+            tri(R, [q[i0][0], top, q[i0][1]], [q[i1][0], top, q[i1][1]], [q[i2][0], top, q[i2][1]], [0, 1, 0], b.roof, b.index);
+          }
+        }
       }
     }
     const make = (G) => {
@@ -261,7 +453,10 @@ export class OSMWorld {
 
   // בונה מחדש את כל הבניינים (חוץ מנסתרים ומיוחדים)
   rebuild() {
-    for (const m of [...this.group.children]) { this.group.remove(m); m.geometry.dispose(); }
+    for (const m of [...this.group.children]) {
+      this.group.remove(m);
+      m.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.geometry && o !== m.parent) o.geometry.dispose?.(); });
+    }
     const list = this.buildings.filter((b) => !this.hidden.has(b.id) && !this.special.has(b.id));
     const { walls, roofs } = this.buildGeometry(list);
     this.wallMesh = new THREE.Mesh(walls, this.wallMat);
@@ -271,19 +466,91 @@ export class OSMWorld {
       m.userData.list = list;
       this.group.add(m);
     }
-    // דודי שמש על גגות שטוחים 😄
-    const solar = list.filter((b) => b.solar);
-    const tanks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.4, 0.4, 1.6, 8).rotateZ(Math.PI / 2).translate(0, 0.4, 0), new THREE.MeshLambertMaterial({ color: '#f6f6f6' }), Math.max(1, solar.length));
-    const panels = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.08, 1.2).rotateX(-0.6).translate(0, 0.55, 1.0), new THREE.MeshLambertMaterial({ color: '#2b4a7a' }), Math.max(1, solar.length));
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
-    solar.forEach((b, i) => {
-      const ang = Math.atan2(b.p[1][1] - b.p[0][1], b.p[1][0] - b.p[0][0]);
-      q.setFromEuler(e.set(0, -ang, 0));
-      m4.compose(pos.set(b.cx, b.h, b.cz), q, one);
-      tanks.setMatrixAt(i, m4); panels.setMatrixAt(i, m4);
-    });
-    tanks.count = panels.count = solar.length;
-    for (const m of [tanks, panels]) { m.frustumCulled = false; this.group.add(m); }
+    this.group.add(this.buildDetails(list));
+  }
+
+  // פרטים קטנים: מרפסות עם מעקה זכוכית, פרגולות על הגג ודודי שמש – הכל ב-InstancedMesh
+  buildDetails(list) {
+    if (!this.detailMats) {
+      this.detailMats = {
+        slab: new THREE.MeshLambertMaterial({ color: '#f4f3ef' }),
+        glass: new THREE.MeshLambertMaterial({ color: '#7fb0d6', transparent: true, opacity: 0.55, depthWrite: false }),
+        dark: new THREE.MeshLambertMaterial({ color: '#4d5359' }),
+        tank: new THREE.MeshLambertMaterial({ color: '#f6f6f6' }),
+        panel: new THREE.MeshLambertMaterial({ color: '#2b4a7a' }),
+      };
+      this.detailGeo = {
+        box: new THREE.BoxGeometry(1, 1, 1),
+        tank: new THREE.CylinderGeometry(0.4, 0.4, 1.6, 8).rotateZ(Math.PI / 2).translate(0, 0.4, 0),
+        panel: new THREE.BoxGeometry(1.8, 0.08, 1.2).rotateX(-0.6).translate(0, 0.55, 1.0),
+      };
+    }
+    const M = this.detailMats, G = this.detailGeo;
+    const lists = { slab: [], glass: [], dark: [], tank: [], panel: [] };
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pos = new THREE.Vector3(), sc = new THREE.Vector3();
+    const put = (key, x, y, z, ang, sx, sy, sz) => {
+      q.setFromEuler(e.set(0, ang, 0));
+      lists[key].push(m4.compose(pos.set(x, y, z), q, sc.set(sx, sy, sz)).clone());
+    };
+    for (const b of list) {
+      const p = b.p, n = p.length;
+      if (b.tower) {
+        // מרפסות: על הצלעות הארוכות, עד 3 טורים בצלע, בכל קומה חוץ מהקרקע
+        for (let i = 0; i < n; i++) {
+          const a = p[i], c = p[(i + 1) % n];
+          const dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz);
+          if (len < 9) continue;
+          const ux = dx / len, uz = dz / len;
+          const ox = b.A > 0 ? uz : -uz, oz = b.A > 0 ? -ux : ux; // כיוון החוצה
+          const ang = Math.atan2(-uz, ux);
+          const stacks = Math.min(3, Math.floor(len / 8));
+          for (let k = 0; k < stacks; k++) {
+            const t = (k + 0.5) / stacks;
+            const bx = a[0] + dx * t, bz = a[1] + dz * t;
+            const bwid = Math.min(4.6, len / stacks - 1.2);
+            for (let f = 1; f < b.levels; f++) {
+              const y = f * FLOOR;
+              put('slab', bx + ox * 0.85, y + 0.11, bz + oz * 0.85, ang, bwid, 0.22, 1.7);
+              put('glass', bx + ox * 1.66, y + 0.72, bz + oz * 1.66, ang, bwid, 1.0, 0.06);
+            }
+          }
+        }
+        // פרגולה על הגג ליד קומת הגג
+        let li = 0, best = 0;
+        for (let i = 0; i < n; i++) {
+          const L = Math.hypot(p[(i + 1) % n][0] - p[i][0], p[(i + 1) % n][1] - p[i][1]);
+          if (L > best) { best = L; li = i; }
+        }
+        const a = p[li], c = p[(li + 1) % n];
+        const mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2;
+        const ux = (c[0] - a[0]) / best, uz = (c[1] - a[1]) / best;
+        const ang = Math.atan2(-uz, ux);
+        // נקודה בין שפת הגג לבין קומת הגג
+        const px = mx + (b.cx - mx) * 0.16, pz = mz + (b.cz - mz) * 0.16;
+        const plen = Math.min(best * 0.5, 9);
+        for (let k = -3; k <= 3; k++) {
+          const ix = px + (b.cx - mx) * 0.03 * k, iz = pz + (b.cz - mz) * 0.03 * k;
+          put('dark', ix, b.h + 2.7, iz, ang, plen, 0.12, 0.18);
+        }
+        for (const sgn of [-1, 1]) put('dark', px + ux * plen / 2 * sgn, b.h + 1.35, pz + uz * plen / 2 * sgn, ang, 0.2, 2.7, 0.2);
+      } else if (b.solar) {
+        const ang = Math.atan2(-(p[1][1] - p[0][1]), p[1][0] - p[0][0]);
+        put('tank', b.cx, b.h, b.cz, ang, 1, 1, 1);
+        put('panel', b.cx, b.h, b.cz, ang, 1, 1, 1);
+      }
+    }
+    const group = new THREE.Group();
+    for (const [key, mats] of Object.entries(lists)) {
+      if (!mats.length) continue;
+      const geo = key === 'tank' ? G.tank : key === 'panel' ? G.panel : G.box;
+      const mesh = new THREE.InstancedMesh(geo, M[key], mats.length);
+      mats.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.castShadow = key === 'slab' || key === 'dark';
+      mesh.receiveShadow = key === 'slab';
+      mesh.frustumCulled = false;
+      group.add(mesh);
+    }
+    return group;
   }
 
   // לחיצה על בניין → איזה בניין?
@@ -333,16 +600,18 @@ export class OSMWorld {
   }
 
   // ---------- עצים ----------
-  makeTrees(seed = 5) {
+  makeTrees(seed = 5, avoid = []) {
     const rng = makeRng(seed);
     const trees = [];
-    const ok = (x, z) => Math.abs(x) < this.W / 2 && Math.abs(z) < this.H / 2 && !this.buildingAt(x, z);
+    const ok = (x, z) => Math.abs(x) < this.W / 2 && Math.abs(z) < this.H / 2 && !this.buildingAt(x, z) &&
+      !avoid.some((a) => Math.hypot(x - a.x, z - a.z) < a.r);
     const add = (x, z, k) => {
       if (!ok(x, z)) return;
       trees.push({ x, z, s: rng.range(0.85, 1.4), k: k ?? (rng() < 0.6 ? 0 : rng() < 0.5 ? 1 : 2), c: rng.int(0, 4) });
     };
     for (const t of this.data.trees || []) add(t[0], t[1]);
     for (const a of this.data.areas) {
+      if (this.park && a.p === this.park.poly) continue;
       const dens = { park: 110, wood: 35, grass: 450, playground: 300, school: 600 }[a.t];
       if (!dens) continue;
       const area = Math.abs(signedArea(a.p));
@@ -353,6 +622,27 @@ export class OSMWorld {
         const x = rng.range(x0, x1), z = rng.range(z0, z1);
         if (!pointInPoly(x, z, a.p)) continue;
         add(x, z, a.t === 'wood' ? (rng() < 0.5 ? 1 : 0) : undefined);
+        i++;
+      }
+    }
+    // הפארק המרכזי: שדרת עצים משני צדי השביל הארוך, ועוד הרבה עצים על הדשא
+    if (this.park) {
+      const { P, t0, t1, ring, poly } = this.park;
+      const ringC = ring ? ring.c : [1e9, 1e9], ringR = ring ? ring.r : 0;
+      for (let a = -t0 + 6; a < t1 - 6; a += 8) {
+        for (const b of [-5.5, 5.5]) { const [x, z] = P(a, b); if (pointInPoly(x, z, poly)) add(x, z, 0); }
+      }
+      const n = Math.floor(Math.abs(signedArea(poly)) / 70);
+      const xs = poly.map((q) => q[0]), zs = poly.map((q) => q[1]);
+      for (let i = 0, tries = 0; i < n && tries < n * 6; tries++) {
+        const x = rng.range(Math.min(...xs), Math.max(...xs)), z = rng.range(Math.min(...zs), Math.max(...zs));
+        if (!pointInPoly(x, z, poly)) continue;
+        const along = (x - this.park.cx) * this.park.ax[0] + (z - this.park.cz) * this.park.ax[1];
+        const across = (x - this.park.cx) * this.park.pp[0] + (z - this.park.cz) * this.park.pp[1];
+        if (Math.abs(across) < 9 && along > -t0 && along < t1) continue; // השביל והשדרה
+        const dr = Math.hypot(x - ringC[0], z - ringC[1]);
+        if (Math.abs(dr - ringR) < 4.5) continue; // השביל העגול
+        add(x, z, rng() < 0.75 ? 0 : 1);
         i++;
       }
     }
@@ -392,6 +682,7 @@ export class OSMWorld {
       p.forEach((q, i) => (i ? ctx.lineTo(X(q[0]), Z(q[1])) : ctx.moveTo(X(q[0]), Z(q[1]))));
       ctx.closePath();
     };
+    const poly_ = (pts) => poly(pts);
     const areas = [...this.data.areas].sort((a, b) => AREA_ORDER.indexOf(a.t) - AREA_ORDER.indexOf(b.t) || Math.abs(signedArea(b.p)) - Math.abs(signedArea(a.p)));
     for (const a of areas) {
       ctx.fillStyle = AREA_COLORS[a.t] || '#9fd47e';
@@ -406,6 +697,56 @@ export class OSMWorld {
         ctx.restore();
       }
     }
+    // הפארק המרכזי: דשא ירוק, שביל אפור ארוך באמצע, שביל עגול מעץ וערוגות פרחים
+    if (this.park) {
+      const { poly, path, ring, P, t1 } = this.park;
+      ctx.fillStyle = '#86d65c'; poly_(poly); ctx.fill();
+      ctx.save(); poly_(poly); ctx.clip();
+      // פסי כיסוח בדשא
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 6 * k;
+      for (let a = -400; a < 400; a += 14) {
+        const p1 = P(a, -400), p2 = P(a, 400);
+        ctx.beginPath(); ctx.moveTo(X(p1[0]), Z(p1[1])); ctx.lineTo(X(p2[0]), Z(p2[1])); ctx.stroke();
+      }
+      // ערוגות פרחים בקצה השביל
+      const cols = ['#ff7aa2', '#ffd23f', '#c77dff', '#ff8a3d', '#ff5a5f', '#f6f6f6'];
+      for (let i = 0; i < 6; i++) {
+        const a = t1 - 30 + i * 3.2;
+        const q1 = P(a, 4), q2 = P(a, 18), q3 = P(a + 2.4, 18), q4 = P(a + 2.4, 4);
+        ctx.fillStyle = cols[i];
+        poly_([q1, q2, q3, q4]); ctx.fill();
+      }
+      ctx.restore();
+      // השביל הארוך
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = '#a9adb0'; ctx.lineWidth = 7.2 * k;
+      ctx.beginPath(); ctx.moveTo(X(path[0][0]), Z(path[0][1])); ctx.lineTo(X(path[1][0]), Z(path[1][1])); ctx.stroke();
+      ctx.strokeStyle = '#d7d9da'; ctx.lineWidth = 6.2 * k; ctx.stroke();
+      // השביל העגול מעץ, עם קרשים
+      if (ring) {
+      const [rx, rz] = ring.c;
+      ctx.strokeStyle = '#8a5a35'; ctx.lineWidth = (ring.w + 0.8) * k;
+      ctx.beginPath(); ctx.arc(X(rx), Z(rz), ring.r * k, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#b07a4f'; ctx.lineWidth = ring.w * k; ctx.stroke();
+      ctx.strokeStyle = 'rgba(90,55,30,0.55)'; ctx.lineWidth = 0.18 * k;
+      for (let i = 0; i < 160; i++) {
+        const t = (i / 160) * Math.PI * 2;
+        const r1 = ring.r - ring.w / 2, r2 = ring.r + ring.w / 2;
+        ctx.beginPath();
+        ctx.moveTo(X(rx + Math.cos(t) * r1), Z(rz + Math.sin(t) * r1));
+        ctx.lineTo(X(rx + Math.cos(t) * r2), Z(rz + Math.sin(t) * r2));
+        ctx.stroke();
+      }
+      // שביל מחבר מהשביל העגול לשביל הארוך
+      const near = P(((rx - this.park.cx) * this.park.ax[0] + (rz - this.park.cz) * this.park.ax[1]), 0);
+      ctx.strokeStyle = '#d7d9da'; ctx.lineWidth = 3 * k;
+      ctx.beginPath(); ctx.moveTo(X(near[0]), Z(near[1])); ctx.lineTo(X(rx), Z(rz)); ctx.stroke();
+      ctx.strokeStyle = '#86d65c'; ctx.lineWidth = 0;
+      ctx.fillStyle = '#86d65c';
+      ctx.beginPath(); ctx.arc(X(rx), Z(rz), (ring.r - ring.w / 2) * k, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
     // מדרכה מתחת לכל בניין (חצר מרוצפת קטנה)
     ctx.fillStyle = 'rgba(225,220,205,0.85)';
     for (const b of this.buildings) {

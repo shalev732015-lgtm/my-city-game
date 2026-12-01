@@ -347,6 +347,7 @@ export class Editor {
         return;
       }
       s.buildings = [];
+      delete s.autoPark;
       s.u = +u.toFixed(5); s.v = +v.toFixed(5);
       app.specials.rebuild(s);
       const it = app.specials.get(s.id);

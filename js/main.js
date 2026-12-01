@@ -145,7 +145,21 @@ async function boot() {
   if (Array.isArray(places.houses)) app.town.houses = places.houses.map(parseHouse);
   if (Array.isArray(places.trees)) app.town.trees = places.trees.map(parseTree);
   if (app.osm) {
-    if (!Array.isArray(places.trees)) app.town.trees = toUVList(app.osm.makeTrees(places.seed || 7));
+    // "הבית בפארק" – אם עוד לא הוזז ביד, מקבל מקום פנוי ליד השביל בפארק המרכזי
+    const ph = places.specials.find((sp) => sp.id === 'park-house');
+    if (ph && ph.autoPark && app.osm.park?.houseSpot) {
+      [ph.u, ph.v] = app.toUV(...app.osm.park.houseSpot).map((v) => +v.toFixed(5));
+    }
+    places.neighborhood.forEach((n, i) => {
+      if (n.autoPark && app.osm.park) [n.u, n.v] = app.toUV(...app.osm.park.P(-app.osm.park.t0 * 0.3 + i * 0, 0)).map((v) => +v.toFixed(5));
+    });
+    if (!Array.isArray(places.trees)) {
+      // לא לשתול עצים בתוך מבנים מיוחדים מצוירים (בית בפארק, בית ספר)
+      const avoid = places.specials.filter((sp) => !sp.buildings?.length).map((sp) => ({
+        x: (sp.u - 0.5) * app.W, z: (sp.v - 0.5) * app.H, r: sp.type === 'school' ? 38 : 19,
+      }));
+      app.town.trees = toUVList(app.osm.makeTrees(places.seed || 7, avoid));
+    }
   } else if (!Array.isArray(places.houses)) {
     if (sat) detectRoofs(); else fillFromLayout();
   }
@@ -521,11 +535,13 @@ function bindInput() {
   document.getElementById('btn-home').addEventListener('click', goHome);
   document.getElementById('btn-edit').addEventListener('click', () => app.editor.toggle());
   document.getElementById('btn-help').addEventListener('click', showHelp);
+  document.getElementById('btn-night').addEventListener('click', () => setNight(!app.night));
   addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || app.interior.open) return;
     if (e.key === 'e' || e.key === 'E' || e.key === 'ק') app.editor.toggle();
     if (e.key === 'Escape' && app.editor.active) app.editor.toggle(false);
     if (e.key === 'h' || e.key === 'H' || e.key === 'י') goHome();
+    if (e.key === 'n' || e.key === 'N' || e.key === 'מ') setNight(!app.night);
   });
   addEventListener('resize', () => {
     app.renderer.setSize(innerWidth, innerHeight);
@@ -547,6 +563,32 @@ function showHelp() {
     ${app.osm ? '<p>🗺️ מפת הבניינים והרחובות: © OpenStreetMap contributors</p>' : ''}`);
 }
 
+// ---------- יום ולילה ----------
+const DAY = { bg: new THREE.Color('#9fd8ff'), fog: new THREE.Color('#bfe6ff'), sky: new THREE.Color('#dff1ff'), sun: new THREE.Color('#fff3d6') };
+const NIGHT = { bg: new THREE.Color('#141d36'), fog: new THREE.Color('#1b2645'), sky: new THREE.Color('#5d72ad'), sun: new THREE.Color('#9db4ff') };
+app.nightT = 0;
+function setNight(on) {
+  app.night = on;
+  document.getElementById('btn-night').textContent = on ? '☀️' : '🌙';
+  toast(on ? '🌙 לילה טוב! החלונות נדלקים' : '☀️ בוקר טוב!', 1800);
+}
+function updateDayNight(dt) {
+  const target = app.night ? 1 : 0;
+  if (app.nightT === target) return;
+  app.nightT += Math.sign(target - app.nightT) * Math.min(Math.abs(target - app.nightT), dt * 0.6);
+  const n = app.nightT;
+  app.scene.background.copy(DAY.bg).lerp(NIGHT.bg, n);
+  app.scene.fog.color.copy(DAY.fog).lerp(NIGHT.fog, n);
+  app.hemi.color.copy(DAY.sky).lerp(NIGHT.sky, n);
+  app.hemi.intensity = 1.5 - 1.05 * n;
+  app.sun.color.copy(DAY.sun).lerp(NIGHT.sun, n);
+  app.sun.intensity = 2.4 - 2.05 * n;
+  const glow = Math.max(0, n * 1.6 - 0.4);
+  app.windowGlow = glow;
+  if (app.osm) app.osm.setWindowGlow(glow);
+  app.town.setWindowGlow(glow);
+}
+
 // ---------- לולאת ציור ----------
 const clock = new THREE.Clock();
 let shadowR = 0;
@@ -560,6 +602,7 @@ function animate() {
     return;
   }
   app.rig.update(dt);
+  updateDayNight(dt);
   app.checkHover();
   app.specials.update(dt, t, app.rig.camera, innerWidth, innerHeight);
   if (app.cars) app.cars.update(dt);
