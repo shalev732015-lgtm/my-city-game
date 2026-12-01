@@ -56,6 +56,15 @@ export async function probeFolderImages(folder, max = 15) {
   }));
 }
 
+// טוען רשימת קבצים ידועה מתיקייה
+export async function loadImageList(folder, names) {
+  const res = await Promise.all(names.map((n) => loadImage(`${folder}/${encodeURIComponent(n)}`).then((img) => img && { img, src: `${folder}/${encodeURIComponent(n)}` })));
+  return res.filter(Boolean).map((r) => ({
+    src: r.src, img: r.img, w: r.img.naturalWidth, h: r.img.naturalHeight,
+    isPano: Math.abs(r.img.naturalWidth / r.img.naturalHeight - 2) < 0.12,
+  }));
+}
+
 // ניקוי טקסט לחיפוש בעברית (ניקוד, גרשיים, רווחים)
 export function normalizeHe(s) {
   return (s || '')

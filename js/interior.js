@@ -1,6 +1,6 @@
 // מצב פנים: צפייה 360 בפנורמות, או גלריה רגילה עם חצים
 import * as THREE from 'three';
-import { probeFolderImages, clamp } from './util.js';
+import { probeFolderImages, loadImageList, clamp } from './util.js';
 
 export class Interior {
   constructor() {
@@ -108,7 +108,12 @@ export class Interior {
     this.msg.style.display = 'flex';
     this.msg.innerHTML = '<div><div class="spinner"></div>מחפש תמונות...</div>';
 
-    if (!this.cache.has(spec.folder)) this.cache.set(spec.folder, await probeFolderImages(spec.folder));
+    if (!this.cache.has(spec.folder)) {
+      // אם places.json יודע אילו תמונות יש – טוענים רק אותן; אחרת מחפשים 1..15
+      let list = spec.images?.length ? await loadImageList(spec.folder, spec.images) : [];
+      if (!list.length) list = await probeFolderImages(spec.folder);
+      this.cache.set(spec.folder, list);
+    }
     if (!this.open || this.spec !== spec) return;
     this.images = this.cache.get(spec.folder);
 

@@ -79,9 +79,29 @@
           <button data-tool="tree">🌳 עץ</button>
           <button data-tool="erase">🧽 מחק</button>
           <button data-tool="spot">📍 נקודה</button>
-          <button data-tool="special">⭐ הזז מבנה</button>
+          <button data-tool="special">⭐ מבנה מיוחד</button>
+          <button data-tool="sat">🛰️ יישור תצלום</button>
         </div>
         <div class="ed-row" id="ed-special-pick" hidden></div>
+        <div class="ed-row" id="ed-special-multi" hidden>
+          <label class="ed-check"><input type="checkbox" id="ed-multi"> ➕ להוסיף עוד בניין (לא להחליף)</label>
+        </div>
+        <div id="ed-sat-row" hidden>
+          <div class="ed-row sat-pad">
+            <button data-sat="up">⬆️</button><button data-sat="down">⬇️</button>
+            <button data-sat="right">➡️</button><button data-sat="left">⬅️</button>
+          </div>
+          <div class="ed-row sat-pad">
+            <button data-sat="rotl">⟲</button><button data-sat="rotr">⟳</button>
+            <button data-sat="bigger">➕ הגדל</button><button data-sat="smaller">➖ הקטן</button>
+          </div>
+          <div class="ed-row">
+            <label class="ed-check"><input type="checkbox" id="ed-sat-big"> צעדים גדולים</label>
+            <label class="ed-check"><input type="checkbox" id="ed-sat-hide"> 👻 הסתר בניינים</label>
+          </div>
+          <div class="ed-row">שקיפות <input type="range" id="ed-sat-op" min="0.2" max="1" step="0.05" value="1"></div>
+          <div class="ed-row" id="ed-sat-info"></div>
+        </div>
         <div class="ed-row">
           <label class="ed-check"><input type="checkbox" id="ed-brush"> 🖌️ מברשת (גרירה מציירת)</label>
         </div>
@@ -126,6 +146,17 @@
       </div>
       <div id="int-thumbs"></div>
     </div>
+
+    <!-- תמונה של מקום בשכונה -->
+    <div id="photo" hidden>
+      <div class="photo-card">
+        <button id="photo-close" class="photo-close" title="סגור">✖</button>
+        <img id="photo-img" alt="">
+        <div id="photo-name"></div>
+      </div>
+    </div>
+
+    <a id="osm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap contributors</a>
 
     <!-- חלון עזרה -->
     <div id="modal" hidden>

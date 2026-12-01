@@ -6,8 +6,11 @@ import { Specials } from './specials.js';
 import { Interior } from './interior.js';
 import { Search } from './search.js';
 import { Editor } from './editor.js';
+import { Pins } from './pins.js';
+import { Cars } from './cars.js';
+import { OSMWorld, loadOSM } from './osm.js';
 import { generateLayout, drawLayout, fitImage, detectFromImage } from './ground.js';
-import { loadFirstImage, toast, showModal, isMobile, clamp } from './util.js';
+import { loadImage, loadFirstImage, toast, showModal, isMobile, clamp } from './util.js';
 
 // ---------- מסך טעינה ----------
 const fill = document.getElementById('progress-fill');
@@ -20,13 +23,14 @@ const progress = async (p, text) => {
 
 // אם אין places.json (למשל פותחים את הקובץ ישירות) – ברירת מחדל
 const DEFAULT_PLACES = {
-  version: 1, title: 'העיירה שלי', worldWidth: 720, seed: 7,
+  version: 2, title: 'העיירה שלי', worldWidth: 720, seed: 7,
   specials: [
-    { id: 'park-house', name: 'הבית בפארק', type: 'house', folder: 'assets/park-house', u: 0.47, v: 0.43, rot: 0, color: '#ff8a3d', icon: '🏡', aliases: ['הבית שלי', 'בית', 'פארק'] },
+    { id: 'home', name: 'הבית', type: 'home', folder: 'assets/home', u: 0.5, v: 0.5, rot: 0, color: '#ff3b5c', icon: '🏠', aliases: ['איפה הבית שלי', 'הבית שלי', 'בית'] },
+    { id: 'park-house', name: 'הבית בפארק', type: 'house', folder: 'assets/park-house', u: 0.47, v: 0.43, rot: 0, color: '#ff8a3d', icon: '🏡', aliases: ['פארק'] },
     { id: 'ramon', name: 'בית ספר רמון', type: 'school', folder: 'assets/ramon', u: 0.27, v: 0.68, rot: 0, color: '#e0503f', icon: '🏫', aliases: ['רמון', 'בית ספר'] },
     { id: 'yehuda', name: 'בית ספר יהודה', type: 'school', folder: 'assets/yehuda', u: 0.73, v: 0.3, rot: 90, color: '#3d7bd9', icon: '🏫', aliases: ['יהודה', 'בית ספר'] },
   ],
-  spots: [], houses: null, trees: null,
+  spots: [], neighborhood: [], hiddenBuildings: [], houses: null, trees: null,
 };
 
 async function loadPlaces() {
@@ -34,7 +38,7 @@ async function loadPlaces() {
     const r = await fetch('places.json', { cache: 'no-cache' });
     if (!r.ok) throw new Error(r.status);
     const p = await r.json();
-    return { ...DEFAULT_PLACES, ...p, spots: p.spots || [] };
+    return { ...DEFAULT_PLACES, ...p, spots: p.spots || [], neighborhood: p.neighborhood || [], hiddenBuildings: p.hiddenBuildings || [] };
   } catch (e) {
     console.warn('places.json לא נטען, משתמש בברירת מחדל', e);
     return structuredClone(DEFAULT_PLACES);
@@ -53,7 +57,7 @@ const mobile = isMobile();
 
 async function boot() {
   await progress(6, 'קורא את רשימת המקומות...');
-  const places = await loadPlaces();
+  const [places, osmData] = await Promise.all([loadPlaces(), loadOSM()]);
   app.places = places;
   document.title = places.title;
   document.getElementById('game-title').textContent = places.title;
@@ -85,55 +89,89 @@ async function boot() {
   app.sun = sun; app.hemi = hemi;
   app.sunDir = new THREE.Vector3(-0.55, 1, 0.4).normalize();
 
-  // קרקע
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshLambertMaterial({ color: '#86c866' }));
+  // קרקע (מצוירת) + שכבת תצלום לווין מעליה
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshLambertMaterial({ color: '#86c866' }));
   outer.rotation.x = -Math.PI / 2; outer.position.y = -0.4;
   scene.add(outer);
   app.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ color: '#ffffff' }));
   app.ground.rotation.x = -Math.PI / 2;
   app.ground.receiveShadow = true;
   scene.add(app.ground);
+  app.satMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({
+    color: '#ffffff', transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  }));
+  app.satMesh.position.y = 0.05;
+  app.satMesh.receiveShadow = true;
+  app.satMesh.visible = false;
+  scene.add(app.satMesh);
 
   app.rig = new CameraRig(renderer);
   app.town = new Town(scene);
-  app.specials = new Specials(scene, app.town);
+  app.specials = new Specials(scene, app.town, app);
 
-  app.W = places.worldWidth || 720;
-  app.H = app.W;
+  if (osmData) {
+    await progress(14, 'בונה את השכונה האמיתית מ-OpenStreetMap 🗺️...');
+    app.osm = new OSMWorld(osmData, scene);
+    app.W = app.osm.W; app.H = app.osm.H;
+    app.osm.hidden = new Set(places.hiddenBuildings);
+    document.getElementById('osm-credit').hidden = false;
+  } else {
+    app.W = places.worldWidth || 720;
+    app.H = app.W;
+  }
   app.toUV = (x, z) => [x / app.W + 0.5, z / app.H + 0.5];
 
-  await progress(18, 'מחפש תצלום לווין 🛰️...');
-  const sat = await loadFirstImage('assets/satellite/map', ['jpg', 'png', 'jpeg', 'JPG', 'webp']);
+  await progress(22, 'מחפש תצלום לווין 🛰️...');
+  let sat = null;
+  if (places.satellite?.file) {
+    const img = await loadImage(places.satellite.file);
+    if (img) sat = { img };
+  }
+  if (!sat) sat = await loadFirstImage('assets/satellite/map', ['jpg', 'png', 'jpeg', 'JPG', 'webp']);
 
-  await progress(34, sat ? 'מניח את תצלום הלווין...' : 'מצייר את העיירה 🎨...');
-  if (sat) setSatellite(sat.img, true);
-  else drawProceduralGround();
-
-  await progress(55, 'בונה אלפי בתים 🏠...');
-  if (Array.isArray(places.houses)) {
-    app.town.houses = places.houses.map(parseHouse);
-    app.town.trees = (places.trees || []).map(parseTree);
-  } else if (sat) {
-    detectRoofs();
+  await progress(34, 'מצייר את הקרקע 🎨...');
+  if (app.osm) {
+    const size = Math.min(mobile ? 4096 : 8192, renderer.capabilities.maxTextureSize);
+    setGroundTexture(app.osm.drawGround(size));
+  } else if (!sat) {
+    drawProceduralGround();
   } else {
-    fillFromLayout();
+    app.H = app.W * ((sat.img.naturalHeight || 1) / (sat.img.naturalWidth || 1));
+    setGroundTexture(null);
+  }
+  if (sat) setSatellite(sat.img);
+
+  await progress(55, 'בונה את הבתים 🏠...');
+  if (Array.isArray(places.houses)) app.town.houses = places.houses.map(parseHouse);
+  if (Array.isArray(places.trees)) app.town.trees = places.trees.map(parseTree);
+  if (app.osm) {
+    if (!Array.isArray(places.trees)) app.town.trees = toUVList(app.osm.makeTrees(places.seed || 7));
+  } else if (!Array.isArray(places.houses)) {
+    if (sat) detectRoofs(); else fillFromLayout();
   }
   app.town.rebuild();
 
-  await progress(78, 'בונה את המבנים המיוחדים 🏫...');
+  await progress(75, 'בונה את המבנים המיוחדים 🏫...');
   app.specials.build(places.specials);
+  if (app.osm && !app.osm.wallMesh) app.osm.rebuild();
   app.specials.onEnter = enterSpecial;
 
-  await progress(90, 'שותל עצים 🌳...');
+  await progress(88, 'מוציא את המכוניות לכביש 🚗...');
+  if (app.osm) app.cars = new Cars(scene, app.osm.roadNodes, mobile ? 30 : 70);
   app.interior = new Interior();
   app.interior.onExit = exitSpecial;
-  app.search = new Search(searchItems);
   app.editor = new Editor(app);
+  app.pins = new Pins(app);
+  app.pins.build(places.neighborhood);
+  app.search = new Search(searchItems);
   buildPin();
   bindInput();
 
-  // מצלמה מלמעלה – ואז "צוללים" לעיירה
-  app.rig.setState({ target: new THREE.Vector3(0, 0, 0), radius: 1400, phi: 0.25, theta: 0.5 });
+  const big = Math.max(app.W, app.H);
+  app.rig.controls.maxDistance = big * 1.4;
+  app.rig.camera.far = big * 6;
+  app.rig.camera.updateProjectionMatrix();
+  app.rig.setState({ target: new THREE.Vector3(0, 0, 0), radius: big * 2, phi: 0.25, theta: 0.5 });
   await progress(100, 'מוכן! 🎉');
   renderer.compile(scene, app.rig.camera);
   clearTimeout(window.__bootTimer);
@@ -142,22 +180,32 @@ async function boot() {
     const ls = document.getElementById('loading');
     ls.classList.add('hide');
     setTimeout(() => (ls.style.display = 'none'), 900);
-    app.rig.flyTo(new THREE.Vector3(0, 0, 0), { radius: homeRadius(), phi: 0.82, theta: 0.55, duration: 2.6, noArc: true });
+    const home = app.specials.get('home');
+    if (home && app.osm) app.rig.flyTo(home.center.clone(), { radius: big * 0.45, phi: 0.82, theta: 0.55, duration: 2.6, noArc: true });
+    else app.rig.flyTo(new THREE.Vector3(0, 0, 0), { radius: homeRadius(), phi: 0.82, theta: 0.55, duration: 2.6, noArc: true });
     setTimeout(() => document.getElementById('hint').classList.add('hide'), 11000);
-    if (!sat) setTimeout(() => toast('🛰️ עוד אין תצלום לווין – זו עיירה מצוירת. העלו את assets/satellite/map.jpg', 6000), 3000);
-    if (sat && !Array.isArray(places.houses)) setTimeout(() => toast('🤖 הבתים מוקמו אוטומטית לפי התצלום – סדרו אותם בעורך ✏️', 6000), 3000);
-    if (app.editor._readDraft()) setTimeout(() => toast('♻️ יש טיוטת עריכה שמורה במכשיר – אפשר לשחזר בעורך ✏️', 5000), 6000);
+    if (!sat && !app.osm) setTimeout(() => toast('🛰️ עוד אין תצלום לווין – זו עיירה מצוירת. העלו את assets/satellite/map.jpg', 6000), 3000);
+    if (sat && !app.osm && !Array.isArray(places.houses)) setTimeout(() => toast('🤖 הבתים מוקמו אוטומטית לפי התצלום – סדרו אותם בעורך ✏️', 6000), 3000);
+    if (sat && app.osm && !places.satellite) setTimeout(() => toast('🛰️ תצלום הלווין נטען! ישרו אותו מתחת לבניינים בעורך ✏️ ← "יישור תצלום"', 6500), 3000);
+    if (app.editor._readDraft()) setTimeout(() => toast('♻️ יש טיוטת עריכה שמורה במכשיר – אפשר לשחזר בעורך ✏️', 5000), 6500);
   }, 400);
 }
+
+const toUVList = (list) => list.map((o) => ({ ...o, u: o.x / app.W + 0.5, v: o.z / app.H + 0.5 }));
 
 // ---------- קרקע ----------
 function setGroundTexture(source) {
   const old = app.ground.material.map;
-  const tex = source.isTexture ? source : new THREE.CanvasTexture(source);
-  if (!source.isTexture && !(source instanceof HTMLCanvasElement)) tex.needsUpdate = true;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = app.renderer.capabilities.getMaxAnisotropy();
-  app.ground.material.map = tex;
+  if (source) {
+    const tex = new THREE.CanvasTexture(source);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = app.renderer.capabilities.getMaxAnisotropy();
+    app.ground.material.map = tex;
+    app.ground.material.color.set('#ffffff');
+  } else {
+    app.ground.material.map = null;
+    app.ground.material.color.set('#8fcf6a');
+  }
   app.ground.material.needsUpdate = true;
   if (old) old.dispose();
   app.ground.scale.set(app.W, app.H, 1);
@@ -167,48 +215,75 @@ function setGroundTexture(source) {
 
 function drawProceduralGround() {
   app.H = app.W;
-  app.satelliteImage = null;
   app.layout = generateLayout(app.W, app.H, app.places.seed || 7, app.places.specials);
   const size = Math.min(mobile ? 2048 : 4096, app.renderer.capabilities.maxTextureSize);
   setGroundTexture(drawLayout(app.layout, size));
 }
 
-function setSatellite(img, initial = false) {
-  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+// ---------- תצלום לווין (שכבה שאפשר להזיז, לסובב ולהגדיל) ----------
+function setSatellite(img) {
   app.satelliteImage = img;
-  app.layout = null;
-  app.H = app.W * (h / w);
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  app.satAspect = h / w;
   const max = Math.min(mobile ? 4096 : 8192, app.renderer.capabilities.maxTextureSize);
-  setGroundTexture(fitImage(img, max));
-  if (!initial) {
+  const tex = new THREE.CanvasTexture(fitImage(img, max));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = app.renderer.capabilities.getMaxAnisotropy();
+  if (app.satMesh.material.map) app.satMesh.material.map.dispose();
+  app.satMesh.material.map = tex;
+  app.satMesh.material.needsUpdate = true;
+  app.satMesh.visible = true;
+  const s = app.places.satellite || {};
+  app.satT = { x: s.x ?? 0, z: s.z ?? 0, w: s.w ?? app.W, rot: s.rot ?? 0, opacity: s.opacity ?? 1 };
+  applySatellite();
+}
+function applySatellite() {
+  if (!app.satT) return;
+  const t = app.satT;
+  app.satMesh.position.set(t.x, 0.05, t.z);
+  app.satMesh.rotation.y = (-t.rot * Math.PI) / 180;
+  app.satMesh.scale.set(t.w, 1, t.w * app.satAspect);
+  app.satMesh.material.opacity = t.opacity;
+}
+app.setSatellite = (img) => {
+  setSatellite(img);
+  if (!app.osm) {
+    app.layout = null;
+    app.H = app.W * app.satAspect;
+    setGroundTexture(null);
     app.town.rebuild();
     app.specials.placeAll();
   }
-}
-app.setSatellite = (img) => setSatellite(img);
+};
+app.applySatellite = applySatellite;
 
 function fillFromLayout() {
-  const L = app.layout;
-  app.town.houses = L.houses.map((h) => ({ ...h, u: h.x / app.W + 0.5, v: h.z / app.H + 0.5 }));
-  app.town.trees = L.trees.map((t) => ({ ...t, u: t.x / app.W + 0.5, v: t.z / app.H + 0.5 }));
+  app.town.houses = toUVList(app.layout.houses);
+  app.town.trees = toUVList(app.layout.trees);
 }
 
 function detectRoofs() {
   const res = detectFromImage(app.satelliteImage, app.W, app.H, app.places.seed || 7);
   if (!res) return 0;
-  // לא לשים בתים בתוך המבנים המיוחדים
   const clear = (o) => !app.places.specials.some((s) => {
     const r = s.type === 'school' ? 34 : 18;
     return Math.hypot(o.x - (s.u - 0.5) * app.W, o.z - (s.v - 0.5) * app.H) < r;
   });
-  app.town.houses = res.houses.filter(clear).map((h) => ({ ...h, u: h.x / app.W + 0.5, v: h.z / app.H + 0.5 }));
-  app.town.trees = res.trees.filter(clear).map((t) => ({ ...t, u: t.x / app.W + 0.5, v: t.z / app.H + 0.5 }));
+  app.town.houses = toUVList(res.houses.filter(clear));
+  app.town.trees = toUVList(res.trees.filter(clear));
   app.town.rebuild();
   return app.town.houses.length;
 }
 app.detectRoofs = detectRoofs;
 
 app.regenerateProcedural = () => {
+  if (app.osm) {
+    app.town.trees = toUVList(app.osm.makeTrees(Math.floor(Math.random() * 1e6)));
+    app.town.rebuildTrees();
+    return;
+  }
+  app.satMesh.visible = false;
+  app.satelliteImage = null;
   drawProceduralGround();
   fillFromLayout();
   app.town.rebuild();
@@ -219,24 +294,46 @@ app.applyPlacesData = (d) => {
   if (Array.isArray(d.houses)) app.town.houses = d.houses.map(parseHouse);
   if (Array.isArray(d.trees)) app.town.trees = d.trees.map(parseTree);
   if (d.spots) app.places.spots = d.spots;
+  if (d.neighborhood) {
+    for (const n of d.neighborhood) {
+      const mine = app.places.neighborhood.find((x) => x.file === n.file);
+      if (mine) Object.assign(mine, { u: n.u, v: n.v });
+    }
+  }
+  if (d.satellite && app.satT) { Object.assign(app.satT, d.satellite); applySatellite(); }
+  if (d.hiddenBuildings && app.osm) app.osm.hidden = new Set(d.hiddenBuildings);
   for (const s of d.specials || []) {
     const mine = app.places.specials.find((x) => x.id === s.id);
-    if (mine) Object.assign(mine, { u: s.u, v: s.v, rot: s.rot });
+    if (mine) {
+      Object.assign(mine, { u: s.u, v: s.v, rot: s.rot, buildings: s.buildings });
+      app.specials.rebuild(mine);
+    }
   }
   app.town.rebuild();
   app.specials.placeAll();
+  if (app.osm) app.osm.rebuild();
 };
 
-app.buildPlacesData = () => ({
-  version: 1,
-  title: app.places.title,
-  worldWidth: app.W,
-  seed: app.places.seed || 7,
-  specials: app.places.specials,
-  spots: app.places.spots,
-  houses: app.town.houses.map((h) => [r5(h.u), r5(h.v), Math.round(h.rot), r1(h.w), r1(h.d), r1(h.h), h.c, h.r, h.t]),
-  trees: app.town.trees.map((t) => [r5(t.u), r5(t.v), Math.round(t.s * 100) / 100, t.k, t.c]),
-});
+app.buildPlacesData = () => {
+  const p = app.places;
+  const data = {
+    version: 2,
+    title: p.title,
+    worldWidth: p.worldWidth || app.W,
+    seed: p.seed || 7,
+    specials: p.specials,
+    spots: p.spots,
+    neighborhood: p.neighborhood,
+  };
+  if (app.satT) {
+    const t = app.satT;
+    data.satellite = { ...(p.satellite?.file ? { file: p.satellite.file } : {}), x: r1(t.x), z: r1(t.z), w: r1(t.w), rot: Math.round(t.rot * 10) / 10, opacity: t.opacity };
+  } else if (p.satellite) data.satellite = p.satellite;
+  if (app.osm) data.hiddenBuildings = [...app.osm.hidden];
+  data.houses = app.osm && !app.town.houses.length ? [] : app.town.houses.map((h) => [r5(h.u), r5(h.v), Math.round(h.rot), r1(h.w), r1(h.d), r1(h.h), h.c, h.r, h.t]);
+  data.trees = app.town.trees.map((t) => [r5(t.u), r5(t.v), Math.round(t.s * 100) / 100, t.k, t.c]);
+  return data;
+};
 
 // ---------- נקודה על הקרקע מתוך לחיצה ----------
 const raycaster = new THREE.Raycaster();
@@ -252,6 +349,17 @@ app.groundPoint = (e) => {
   const p = new THREE.Vector3();
   return raycaster.ray.intersectPlane(groundPlane, p) ? p : null;
 };
+// איזה בניין אמיתי נמצא מתחת לאצבע/עכבר
+app.pickBuilding = (e) => {
+  if (!app.osm) return null;
+  setRay(e);
+  const b = app.osm.pick(raycaster);
+  if (b) return b;
+  const p = app.groundPoint(e);
+  return p ? app.osm.buildingAt(p.x, p.z) : null;
+};
+app.raycaster = raycaster;
+app.setRay = setRay;
 
 // ---------- כניסה ויציאה ממבנה ----------
 let busy = false;
@@ -261,12 +369,12 @@ async function enterSpecial(item) {
   busy = true;
   app.specials.setHover(item);
   savedCam = app.rig.getState();
-  const pos = item.group.position.clone();
+  const pos = item.center.clone();
   pos.y = item.model.height * 0.3;
-  const theta = item.group.rotation.y;
-  await app.rig.flyTo(pos, { radius: item.model.radius * 2.6, phi: 1.0, theta, duration: 1.5 });
+  const theta = item.model.fixed ? app.rig.getState().theta : item.group.rotation.y;
+  await app.rig.flyTo(pos, { radius: Math.max(item.model.radius * 2.6, 45), phi: 1.0, theta, duration: 1.5 });
   document.getElementById('fade').classList.add('on');
-  await app.rig.flyTo(pos, { radius: item.model.radius * 0.45, phi: 1.32, theta, duration: 0.75, noArc: true, ease: (t) => t * t });
+  await app.rig.flyTo(pos, { radius: Math.max(item.model.radius * 0.45, 8), phi: 1.32, theta, duration: 0.75, noArc: true, ease: (t) => t * t });
   app.specials.setHover(null);
   document.getElementById('labels').style.display = 'none';
   app.interior.enter(item.spec);
@@ -277,7 +385,7 @@ async function enterSpecial(item) {
 async function exitSpecial() {
   busy = true;
   document.getElementById('labels').style.display = '';
-  const st = savedCam || { target: new THREE.Vector3(), radius: 430, phi: 0.82, theta: 0.5 };
+  const st = savedCam || { target: new THREE.Vector3(), radius: homeRadius(), phi: 0.82, theta: 0.5 };
   await app.rig.flyTo(st.target, { radius: st.radius, phi: st.phi, theta: st.theta, duration: 1.6, noArc: true });
   busy = false;
 }
@@ -313,12 +421,20 @@ function searchItems() {
   const items = [];
   for (const it of app.specials.items) {
     items.push({
-      name: it.spec.name, icon: it.spec.icon, kind: 'מבנה מיוחד', aliases: it.spec.aliases, priority: 10,
+      name: it.spec.name, icon: it.spec.icon, kind: 'מבנה מיוחד', aliases: it.spec.aliases, priority: it.spec.id === 'home' ? 20 : 10,
       go: async () => {
-        const pos = it.group.position.clone();
-        await app.rig.flyTo(pos, { radius: it.model.radius * 3.6, phi: 0.95 });
+        await app.rig.flyTo(it.center.clone(), { radius: Math.max(it.model.radius * 4, 170), phi: 0.75 });
         app.specials.setHover(it);
         setTimeout(() => { if (app.specials.hovered === it) app.specials.setHover(null); }, 3500);
+      },
+    });
+  }
+  for (const n of app.places.neighborhood) {
+    items.push({
+      name: n.name, icon: '📷', kind: 'מקום בשכונה', priority: 8,
+      go: async () => {
+        await app.rig.flyTo(new THREE.Vector3((n.u - 0.5) * app.W, 0, (n.v - 0.5) * app.H), { radius: 110, phi: 0.9 });
+        app.pins.pulse(n);
       },
     });
   }
@@ -332,19 +448,31 @@ function searchItems() {
       },
     });
   }
-  if (app.layout) {
-    for (const st of app.layout.streets) {
+  const streets = app.osm ? app.osm.streets : app.layout ? app.layout.streets : [];
+  for (const st of streets) {
+    const name = app.osm && !/^(רחוב|שדרות|שד'|דרך|סמטת|כיכר)/.test(st.name) ? 'רחוב ' + st.name : st.name;
+    items.push({
+      name, icon: '🛣️', kind: 'רחוב', aliases: [st.name],
+      go: async () => {
+        showPin(st.x, st.z, name);
+        await app.rig.flyTo(new THREE.Vector3(st.x, 0, st.z), { radius: 130, phi: 0.85 });
+      },
+    });
+  }
+  if (app.osm) {
+    for (const p of app.osm.places()) {
+      if (Math.abs(p.x) > app.W / 2 || Math.abs(p.z) > app.H / 2) continue;
       items.push({
-        name: st.name, icon: '🛣️', kind: 'רחוב',
+        name: p.name, icon: '📌', kind: 'מקום',
         go: async () => {
-          showPin(st.x, st.z, st.name);
-          await app.rig.flyTo(new THREE.Vector3(st.x, 0, st.z), { radius: 110, phi: 0.85 });
+          showPin(p.x, p.z, p.name);
+          await app.rig.flyTo(new THREE.Vector3(p.x, 0, p.z), { radius: 100, phi: 0.9 });
         },
       });
     }
   }
   items.push({
-    name: 'מרכז העיירה', icon: '🏘️', kind: 'מבט על', aliases: ['מרכז', 'הכל', 'מבט על'],
+    name: 'מבט על', icon: '🏘️', kind: 'כל השכונה', aliases: ['מרכז', 'הכל', 'מרכז העיירה'],
     go: () => goHome(),
   });
   return items;
@@ -412,9 +540,11 @@ function showHelp() {
     🔍 <b>גלגלת / צביטה</b> – זום<br>
     🔄 <b>קליק ימני / שתי אצבעות</b> – סיבוב<br>
     🏫 <b>לחיצה על מבנה מיוחד</b> – נכנסים פנימה!<br>
+    📷 <b>לחיצה על סיכה</b> – תמונה של המקום<br>
     🔎 <b>חיפוש</b> – כתבו שם של מקום או רחוב<br>
-    ✏️ <b>עורך (E)</b> – הוספה ומחיקה של בתים ועצים</p>
-    <p>📷 תמונות מעלים לתיקיות <code>assets/</code> במאגר (יש שם הסבר בכל תיקייה).</p>`);
+    ✏️ <b>עורך (E)</b> – בתים, עצים, מבנים ויישור תצלום הלווין</p>
+    <p>📷 תמונות מעלים לתיקיות <code>assets/</code> במאגר (יש שם הסבר בכל תיקייה).</p>
+    ${app.osm ? '<p>🗺️ מפת הבניינים והרחובות: © OpenStreetMap contributors</p>' : ''}`);
 }
 
 // ---------- לולאת ציור ----------
@@ -432,10 +562,13 @@ function animate() {
   app.rig.update(dt);
   app.checkHover();
   app.specials.update(dt, t, app.rig.camera, innerWidth, innerHeight);
+  if (app.cars) app.cars.update(dt);
 
-  // הצל עוקב אחרי המצלמה, כדי שיהיה חד
   const target = app.rig.controls.target;
   const radius = app.rig.camera.position.distanceTo(target);
+  app.pins.update(app.rig.camera, innerWidth, innerHeight, radius);
+
+  // הצל עוקב אחרי המצלמה, כדי שיהיה חד
   const R = clamp(radius * 0.55, 50, 420);
   if (Math.abs(R - shadowR) > 4) {
     shadowR = R;
@@ -457,7 +590,7 @@ function animate() {
     const v = p.g.position.clone(); v.y = 13;
     v.project(app.rig.camera);
     p.label.style.transform = `translate(-50%, -100%) translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px)`;
-    if (t > 0 && performance.now() / 1000 > p.until) { p.g.visible = false; p.label.hidden = true; }
+    if (performance.now() / 1000 > p.until) { p.g.visible = false; p.label.hidden = true; }
   }
 
   app.renderer.render(app.scene, app.rig.camera);

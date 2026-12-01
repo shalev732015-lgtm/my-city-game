@@ -40,6 +40,36 @@ export class Editor {
       b.addEventListener('click', () => { this.specialId = s.id; this._refreshSpecialPick(); });
       pick.appendChild(b);
     }
+    // יישור תצלום הלווין
+    const satStep = () => ($('ed-sat-big').checked ? 10 : 1);
+    this.el.querySelectorAll('[data-sat]').forEach((b) => b.addEventListener('click', () => {
+      const t = this.app.satT;
+      if (!t) { toast('עוד אין תצלום לווין 🛰️'); return; }
+      this.snapshot();
+      const k = satStep();
+      ({
+        up: () => (t.z -= k), down: () => (t.z += k), left: () => (t.x -= k), right: () => (t.x += k),
+        rotl: () => (t.rot -= 0.25 * k), rotr: () => (t.rot += 0.25 * k),
+        bigger: () => (t.w *= 1 + 0.005 * k), smaller: () => (t.w /= 1 + 0.005 * k),
+      })[b.dataset.sat]();
+      this.app.applySatellite();
+      this._satInfo();
+      this.changed();
+    }));
+    $('ed-sat-op').addEventListener('input', (e) => {
+      if (!this.app.satT) return;
+      this.app.satT.opacity = +e.target.value;
+      this.app.applySatellite();
+      this.changed();
+    });
+    $('ed-sat-hide').addEventListener('change', (e) => {
+      if (this.app.osm) this.app.osm.group.visible = !e.target.checked;
+      this.app.town.group.visible = !e.target.checked;
+    });
+    if (this.app.osm) {
+      $('ed-detect').hidden = true;
+      $('ed-gen').textContent = '🌳 שתול עצים מחדש';
+    }
     $('ed-brush').addEventListener('change', (e) => { this.brush = e.target.checked; this._updateControlsLock(); });
     $('ed-rot-l').addEventListener('click', () => this.rotate(-15));
     $('ed-rot-r').addEventListener('click', () => this.rotate(15));
@@ -67,7 +97,7 @@ export class Editor {
       this.changed();
     });
     $('ed-gen').addEventListener('click', () => {
-      if (!confirm('ליצור מחדש עיירה מצוירת אוטומטית? (הבתים הנוכחיים יוחלפו)')) return;
+      if (!confirm(this.app.osm ? 'לשתול מחדש את כל העצים באופן אוטומטי?' : 'ליצור מחדש עיירה מצוירת אוטומטית? (הבתים הנוכחיים יוחלפו)')) return;
       this.snapshot();
       this.app.regenerateProcedural();
       this.changed();
@@ -111,17 +141,32 @@ export class Editor {
     this.tool = t;
     this.el.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
     document.getElementById('ed-special-pick').hidden = t !== 'special';
+    document.getElementById('ed-special-multi').hidden = t !== 'special' || !this.app.osm;
+    document.getElementById('ed-sat-row').hidden = t !== 'sat';
+    if (t === 'sat') this._satInfo();
     const tips = {
       house: 'לחיצה על המפה מוסיפה בית. ⟲⟳ משנה את הכיוון.',
       building: 'לחיצה מוסיפה בניין עם גג שטוח (ודוד שמש 😄).',
       tree: 'לחיצה מוסיפה עץ. עם מברשת אפשר לשתול יער שלם!',
-      erase: 'לחיצה מוחקת בתים, עצים ונקודות באזור.',
+      erase: this.app.osm ? 'לחיצה מוחקת בתים, עצים ונקודות באזור. לחיצה על בניין אמיתי מסתירה אותו.' : 'לחיצה מוחקת בתים, עצים ונקודות באזור.',
       spot: 'לחיצה מוסיפה נקודה עם שם שאפשר למצוא בחיפוש (למשל "הבית של סבתא").',
-      special: 'בחרו מבנה, ואז לחצו במקום הנכון במפה. ⟲⟳ מסובב אותו.',
+      special: this.app.osm
+        ? 'בחרו מבנה, ואז לחצו על הבניין האמיתי שלו במפה. לחיצה על מקום ריק שמה שם מודל מצויר.'
+        : 'בחרו מבנה, ואז לחצו במקום הנכון במפה. ⟲⟳ מסובב אותו.',
+      sat: 'גררו את המפה כדי להזיז את התצלום, או השתמשו בכפתורים. שקיפות ו"הסתר בניינים" עוזרים לראות. 📍 סיכות של מקומות גוררים ישירות.',
     };
-    document.getElementById('ed-tip').textContent = tips[t] + (this.brush ? ' (מברשת פעילה: גרירה מציירת)' : ' גרירה מזיזה את המצלמה.');
+    const tail = t === 'sat' ? '' : this.brush ? ' (מברשת פעילה: גרירה מציירת)' : ' גרירה מזיזה את המצלמה.';
+    document.getElementById('ed-tip').textContent = tips[t] + tail;
     if (t === 'special') this._refreshSpecialPick();
     this._updateGhost();
+    this._updateControlsLock();
+  }
+
+  _satInfo() {
+    const t = this.app.satT;
+    document.getElementById('ed-sat-info').textContent = t
+      ? `x ${t.x.toFixed(0)} · z ${t.z.toFixed(0)} · w ${t.w.toFixed(0)}m · ${t.rot.toFixed(2)}°`
+      : 'אין תצלום לווין';
   }
 
   rotate(d) {
@@ -139,7 +184,7 @@ export class Editor {
   }
 
   _updateControlsLock() {
-    const lock = this.active && this.brush && ['house', 'building', 'tree', 'erase'].includes(this.tool);
+    const lock = this.active && ((this.brush && ['house', 'building', 'tree', 'erase'].includes(this.tool)) || (this.tool === 'sat' && this.app.satT));
     this.app.rig.locked = lock;
     this.app.rig.controls.enabled = !lock && !this.app.rig.flight;
   }
@@ -167,7 +212,7 @@ export class Editor {
   _updateGhost() {
     const t = this.tool;
     this.ghostBox.visible = t === 'house' || t === 'building' || t === 'tree';
-    this.ghostRing.visible = t === 'erase' || t === 'special' || t === 'spot';
+    this.ghostRing.visible = t === 'erase' || (t === 'special' && !this.app.osm) || t === 'spot';
     if (t === 'house' || t === 'building') {
       const r = SIZES[t][this.size];
       const w = (r[0] + r[1]) / 2, h = (r[2] + r[3]) / 2;
@@ -190,9 +235,15 @@ export class Editor {
     let down = null;
     let painting = false;
     let lastPaint = null;
+    let satDrag = null;
     c.addEventListener('pointerdown', (e) => {
       if (!this.active || e.button > 0) return;
       down = { x: e.clientX, y: e.clientY, t: performance.now() };
+      if (this.tool === 'sat' && this.app.satT) {
+        const p = this.app.groundPoint(e);
+        if (p) { this.snapshot(); satDrag = { p, x: this.app.satT.x, z: this.app.satT.z }; }
+        return;
+      }
       if (this.brush && this.app.rig.locked) {
         painting = true;
         this.snapshot();
@@ -203,7 +254,15 @@ export class Editor {
     c.addEventListener('pointermove', (e) => {
       if (!this.active) return;
       const p = this.app.groundPoint(e);
-      this.ghost.visible = !!p && e.pointerType !== 'touch';
+      if (satDrag && p) {
+        // ההיטל על הקרקע משתנה כשהתמונה זזה מתחת – מחשבים לפי נקודת ההתחלה
+        this.app.satT.x = satDrag.x + (p.x - satDrag.p.x);
+        this.app.satT.z = satDrag.z + (p.z - satDrag.p.z);
+        this.app.applySatellite();
+        this._satInfo();
+        return;
+      }
+      this.ghost.visible = !!p && e.pointerType !== 'touch' && this.tool !== 'sat';
       if (p) this.ghost.position.set(p.x, 0, p.z);
       if (painting && p) {
         const spacing = this.tool === 'erase' ? 0.5 : this.tool === 'tree' ? 3.2 : this.tool === 'building' ? 15 : 6.5;
@@ -215,12 +274,13 @@ export class Editor {
     });
     const up = (e) => {
       if (!this.active) return;
+      if (satDrag) { satDrag = null; down = null; this.changed(); return; }
       if (painting) {
         painting = false; lastPaint = null;
         this.changed();
       } else if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && performance.now() - down.t < 600) {
         const p = this.app.groundPoint(e);
-        if (p) { this.snapshot(); this.apply(p, false); this.changed(); }
+        if (p && this.tool !== 'sat') { this.snapshot(); this.apply(p, false, e); this.changed(); }
       }
       down = null;
     };
@@ -233,7 +293,7 @@ export class Editor {
     });
   }
 
-  apply(p, fromBrush) {
+  apply(p, fromBrush, ev) {
     const app = this.app, town = app.town;
     const [u, v] = app.toUV(p.x, p.z);
     if (u < 0 || v < 0 || u > 1 || v > 1) return;
@@ -259,6 +319,13 @@ export class Editor {
       }
       town.rebuildTrees();
     } else if (t === 'erase') {
+      const osm = app.osm;
+      const b = osm && (ev ? app.pickBuilding(ev) : osm.buildingAt(p.x, p.z));
+      if (b && !osm.special.has(b.id)) {
+        osm.hidden.add(b.id);
+        osm.rebuild();
+        if (!fromBrush) { toast('🏚️ הבניין הוסתר (↩️ בטל מחזיר אותו)'); return; }
+      }
       this.eraseAround(p.x, p.z, this.eraseRadius());
     } else if (t === 'spot') {
       const name = prompt('איך קוראים למקום הזה? (למשל: הבית של סבתא)');
@@ -267,8 +334,21 @@ export class Editor {
       toast(`📍 "${name.trim()}" נוסף – אפשר למצוא אותו בחיפוש!`);
     } else if (t === 'special') {
       const s = app.places.specials.find((x) => x.id === this.specialId);
+      const b = app.osm && ev ? app.pickBuilding(ev) : null;
+      if (b) {
+        // סימון בניין אמיתי כמבנה המיוחד
+        const owner = app.places.specials.find((x) => x !== s && (x.buildings || []).includes(b.id));
+        if (owner) { toast(`הבניין הזה כבר שייך ל"${owner.name}"`); return; }
+        const multi = document.getElementById('ed-multi').checked;
+        const cur = (s.buildings || []).filter((id) => app.osm.byId.has(id));
+        s.buildings = multi ? [...new Set([...cur, b.id])] : [b.id];
+        app.specials.rebuild(s);
+        toast(`⭐ "${s.name}" סומן על הבניין`);
+        return;
+      }
+      s.buildings = [];
       s.u = +u.toFixed(5); s.v = +v.toFixed(5);
-      app.specials.placeAll();
+      app.specials.rebuild(s);
       const it = app.specials.get(s.id);
       this.eraseAround(p.x, p.z, it.model.radius * 0.9, true);
       toast(`⭐ ${s.name} הוזז`);
@@ -295,7 +375,10 @@ export class Editor {
     const a = this.app;
     this.undoStack.push(JSON.stringify({
       houses: a.town.houses, trees: a.town.trees, spots: a.places.spots,
-      specials: a.places.specials.map((s) => ({ id: s.id, u: s.u, v: s.v, rot: s.rot })),
+      specials: a.places.specials.map((s) => ({ id: s.id, u: s.u, v: s.v, rot: s.rot, buildings: s.buildings || [] })),
+      hidden: a.osm ? [...a.osm.hidden] : [],
+      sat: a.satT ? { ...a.satT } : null,
+      nb: a.places.neighborhood.map((n) => ({ u: n.u, v: n.v })),
     }));
     if (this.undoStack.length > 25) this.undoStack.shift();
   }
@@ -306,7 +389,15 @@ export class Editor {
     const d = JSON.parse(s);
     const a = this.app;
     a.town.houses = d.houses; a.town.trees = d.trees; a.places.spots = d.spots;
-    for (const sp of d.specials) Object.assign(a.places.specials.find((x) => x.id === sp.id), sp);
+    for (const sp of d.specials) {
+      const mine = a.places.specials.find((x) => x.id === sp.id);
+      const changed = JSON.stringify(mine.buildings || []) !== JSON.stringify(sp.buildings) || mine.u !== sp.u || mine.v !== sp.v;
+      Object.assign(mine, sp);
+      if (changed) a.specials.rebuild(mine);
+    }
+    if (a.osm) { a.osm.hidden = new Set(d.hidden); a.osm.rebuild(); }
+    if (d.sat && a.satT) { Object.assign(a.satT, d.sat); a.applySatellite(); this._satInfo(); }
+    d.nb.forEach((n, i) => { if (a.places.neighborhood[i]) Object.assign(a.places.neighborhood[i], n); });
     a.town.rebuild();
     a.specials.placeAll();
     this.changed(false);

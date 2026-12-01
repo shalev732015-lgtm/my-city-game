@@ -1,47 +1,91 @@
 {
-  "version": 1,
-  "title": "העיירה שלי",
-  "worldWidth": 720,
-  "seed": 7,
-  "specials": [
-    {
-      "id": "park-house",
-      "name": "הבית בפארק",
-      "type": "house",
-      "folder": "assets/park-house",
-      "u": 0.47,
-      "v": 0.43,
-      "rot": 0,
-      "color": "#ff8a3d",
-      "icon": "🏡",
-      "aliases": ["הבית שלי", "בית", "פארק", "הבית"]
-    },
-    {
-      "id": "ramon",
-      "name": "בית ספר רמון",
-      "type": "school",
-      "folder": "assets/ramon",
-      "u": 0.27,
-      "v": 0.68,
-      "rot": 0,
-      "color": "#e0503f",
-      "icon": "🏫",
-      "aliases": ["רמון", "בית ספר", "בי\"ס רמון", "ביס רמון"]
-    },
-    {
-      "id": "yehuda",
-      "name": "בית ספר יהודה",
-      "type": "school",
-      "folder": "assets/yehuda",
-      "u": 0.73,
-      "v": 0.3,
-      "rot": 90,
-      "color": "#3d7bd9",
-      "icon": "🏫",
-      "aliases": ["יהודה", "בית ספר", "בי\"ס יהודה", "ביס יהודה"]
-    }
-  ],
-  "spots": [],
-  "houses": null,
-  "trees": null
+ "version": 2,
+ "title": "השכונה שלי",
+ "worldWidth": 720,
+ "seed": 7,
+ "specials": [
+  {
+   "id": "home",
+   "name": "הבית",
+   "type": "home",
+   "folder": "assets/home",
+   "u": 0.54734,
+   "v": 0.4218,
+   "rot": 0,
+   "color": "#ff3b5c",
+   "icon": "🏠",
+   "aliases": [
+    "איפה הבית שלי",
+    "הבית שלי",
+    "בית שלי",
+    "בית"
+   ],
+   "buildings": [
+    968121229
+   ],
+   "images": []
+  },
+  {
+   "id": "park-house",
+   "name": "הבית בפארק",
+   "type": "house",
+   "folder": "assets/park-house",
+   "u": 0.53052,
+   "v": 0.47871,
+   "rot": 0,
+   "color": "#ff8a3d",
+   "icon": "🏡",
+   "aliases": [
+    "פארק",
+    "הבית בפארק"
+   ],
+   "buildings": [],
+   "images": []
+  },
+  {
+   "id": "ramon",
+   "name": "בית ספר רמון",
+   "type": "school",
+   "folder": "assets/ramon",
+   "u": 0.59849,
+   "v": 0.59948,
+   "rot": 0,
+   "color": "#e0503f",
+   "icon": "🏫",
+   "aliases": [
+    "רמון",
+    "תיכון רמון",
+    "בית ספר",
+    "תיכון שש שנתי רמון"
+   ],
+   "buildings": [
+    1092817547
+   ],
+   "images": []
+  },
+  {
+   "id": "yehuda",
+   "name": "בית ספר יהודה",
+   "type": "school",
+   "folder": "assets/yehuda",
+   "u": 0.66207,
+   "v": 0.36023,
+   "rot": 0,
+   "color": "#3d7bd9",
+   "icon": "🏫",
+   "aliases": [
+    "יהודה",
+    "בית ספר",
+    "בי\"ס יהודה",
+    "ביס יהודה"
+   ],
+   "buildings": [],
+   "images": []
+  }
+ ],
+ "spots": [],
+ "houses": [],
+ "trees": null,
+ "neighborhood": [],
+ "hiddenBuildings": []
 }

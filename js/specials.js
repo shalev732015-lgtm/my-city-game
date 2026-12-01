@@ -246,60 +246,144 @@ function buildSchool(spec) {
   return { group: g, height: 18, radius: 34, flag };
 }
 
+// ---------- מבנה מיוחד שהוא בניין אמיתי מ-OpenStreetMap ----------
+function flagPole(x, z) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 16, 8), lam('#dddddd'));
+  pole.position.set(x, 8, z); pole.castShadow = true;
+  g.add(pole);
+  const flagGeo = new THREE.PlaneGeometry(5, 3.5, 10, 4);
+  flagGeo.translate(2.5, 0, 0);
+  const flag = new THREE.Mesh(flagGeo, new THREE.MeshLambertMaterial({ map: flagTexture(), side: THREE.DoubleSide }));
+  flag.position.set(x + 0.2, 14, z);
+  flag.castShadow = true;
+  flag.userData.base = flagGeo.attributes.position.array.slice();
+  g.add(flag);
+  return { group: g, flag };
+}
+
+function buildFromOSM(spec, osm) {
+  const infos = spec.buildings.map((id) => osm.byId.get(id)).filter(Boolean);
+  if (!infos.length) return null;
+  const accent = new THREE.Color(spec.color || '#ff8a3d');
+  const tinted = infos.map((b) => ({ ...b, roof: accent, wall: spec.type === 'home' ? new THREE.Color('#fffaf0') : b.wall.clone().lerp(accent, 0.12) }));
+  const { walls, roofs } = osm.buildGeometry(tinted);
+  const g = new THREE.Group();
+  const wm = new THREE.Mesh(walls, osm.wallMat.clone());
+  const rm = new THREE.Mesh(roofs, osm.roofMat.clone());
+  wm.material.emissiveMap = null; // שהזוהר יכסה את כל הקיר
+  for (const m of [wm, rm]) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
+  let cx = 0, cz = 0, n = 0, h = 0;
+  for (const b of infos) { for (const p of b.p) { cx += p[0]; cz += p[1]; n++; } h = Math.max(h, b.h + (b.gable ? 4 : 0)); }
+  cx /= n; cz /= n;
+  let radius = 0, maxX = -Infinity;
+  for (const b of infos) for (const p of b.p) { radius = Math.max(radius, Math.hypot(p[0] - cx, p[1] - cz)); maxX = Math.max(maxX, p[0]); }
+  const model = { group: g, height: Math.max(h, 8), radius: radius + 5, center: new THREE.Vector3(cx, 0, cz), fixed: true };
+  if (spec.type === 'school') {
+    const f = flagPole(maxX + 5, cz);
+    g.add(f.group);
+    model.flag = f.flag;
+    model.height = Math.max(model.height, 16);
+  }
+  return model;
+}
+
 // ---------- מנהל המבנים המיוחדים ----------
 export class Specials {
-  constructor(scene, town) {
+  constructor(scene, town, app) {
     this.scene = scene;
     this.town = town;
-    this.items = []; // {spec, group, model, label, ring, mats, hover}
-    this.pickables = [];
+    this.app = app;
+    this.items = []; // {spec, group, model, label, ring, mats, hover, center}
     this.labelsEl = document.getElementById('labels');
     this.onEnter = null;
     this._v = new THREE.Vector3();
   }
 
-  build(specs) {
-    for (const spec of specs) {
-      const model = spec.type === 'school' ? buildSchool(spec) : buildParkHouse(spec);
-      const group = new THREE.Group();
-      group.add(model.group);
-      // טבעת זוהרת על הקרקע
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(model.radius * 0.95, model.radius * 1.08, 48),
-        new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.0, depthWrite: false }),
-      );
-      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.15;
-      group.add(ring);
-      // חומרים נפרדים לכל מבנה, כדי שהזוהר יהיה רק עליו
-      const mats = [];
-      group.traverse((o) => {
-        if (o.isMesh && o !== ring) {
-          o.material = o.material.clone();
-          if (o.material.emissive) mats.push(o.material);
-          o.userData.specialId = spec.id;
-          this.pickables.push(o);
-        }
-      });
-      this.scene.add(group);
+  get pickables() {
+    const out = [];
+    for (const it of this.items) it.group.traverse((o) => { if (o.isMesh && o !== it.ring) out.push(o); });
+    return out;
+  }
 
-      const label = document.createElement('div');
-      label.className = 'place-label';
-      label.style.setProperty('--c', spec.color || '#ff8a3d');
-      label.innerHTML = `${spec.icon || '⭐'} ${spec.name}<span class="enter">לחצו כדי להיכנס</span>`;
-      this.labelsEl.appendChild(label);
-      const item = { spec, group, model, label, ring, mats, hover: 0, hoverTarget: 0 };
-      label.addEventListener('click', () => this.onEnter && this.onEnter(item));
-      label.addEventListener('pointerenter', () => this.setHover(item));
-      label.addEventListener('pointerleave', () => this.setHover(null));
-      this.items.push(item);
-      this.place(item);
+  build(specs) {
+    for (const spec of specs) this.items.push(this._create(spec));
+    this.syncOSM();
+  }
+
+  // בניינים של OSM שהם חלק ממבנה מיוחד לא מצוירים פעמיים
+  syncOSM() {
+    const osm = this.app.osm;
+    if (!osm) return;
+    osm.special = new Set(this.items.filter((i) => i.model.fixed).flatMap((i) => i.spec.buildings || []));
+    osm.rebuild();
+  }
+
+  _create(spec) {
+    let model = null;
+    if (spec.buildings?.length && this.app.osm) model = buildFromOSM(spec, this.app.osm);
+    if (!model) {
+      if (spec.type === 'school') model = buildSchool(spec);
+      else {
+        model = buildParkHouse(spec);
+        if (spec.type === 'home') { model.group.scale.setScalar(0.6); model.height *= 0.6; model.radius *= 0.6; }
+      }
     }
+    const group = new THREE.Group();
+    group.add(model.group);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(model.radius * 0.95, model.radius * 1.08, 48),
+      new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.0, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.25;
+    group.add(ring);
+    const mats = [];
+    group.traverse((o) => {
+      if (o.isMesh && o !== ring) {
+        if (!model.fixed) o.material = o.material.clone();
+        if (o.material.emissive) mats.push(o.material);
+        o.userData.specialId = spec.id;
+      }
+    });
+    this.scene.add(group);
+
+    const label = document.createElement('div');
+    label.className = 'place-label';
+    label.style.setProperty('--c', spec.color || '#ff8a3d');
+    label.innerHTML = `${spec.icon || '⭐'} <span></span><span class="enter">לחצו כדי להיכנס</span>`;
+    label.children[0].textContent = spec.name;
+    this.labelsEl.appendChild(label);
+    const item = { spec, group, model, label, ring, mats, hover: 0, hoverTarget: 0, center: new THREE.Vector3() };
+    label.addEventListener('click', () => this.onEnter && this.onEnter(item));
+    label.addEventListener('pointerenter', () => this.setHover(item));
+    label.addEventListener('pointerleave', () => this.setHover(null));
+    this.place(item);
+    return item;
+  }
+
+  // בונה מבנה מחדש (למשל אחרי שבחרו לו בניין אחר בעורך)
+  rebuild(spec) {
+    const i = this.items.findIndex((x) => x.spec === spec);
+    if (i < 0) return;
+    const old = this.items[i];
+    this.scene.remove(old.group);
+    old.label.remove();
+    this.items[i] = this._create(spec);
+    this.syncOSM();
   }
 
   place(item) {
+    if (item.model.fixed) {
+      item.center.copy(item.model.center);
+      item.ring.position.set(item.center.x, 0.25, item.center.z);
+      const [u, v] = this.app.toUV(item.center.x, item.center.z);
+      item.spec.u = +u.toFixed(5); item.spec.v = +v.toFixed(5);
+      return;
+    }
     const [x, z] = this.town.toWorld(item.spec.u, item.spec.v);
     item.group.position.set(x, 0, z);
     item.group.rotation.y = ((item.spec.rot || 0) * Math.PI) / 180;
+    item.center.set(x, 0, z);
   }
   placeAll() { this.items.forEach((i) => this.place(i)); }
 
@@ -322,10 +406,10 @@ export class Specials {
       const glow = it.hover * (0.22 + 0.18 * pulse);
       for (const m of it.mats) { m.emissive.setRGB(1, 0.85, 0.4); m.emissiveIntensity = glow; }
       it.ring.material.opacity = 0.18 + 0.12 * Math.sin(t * 2) + it.hover * 0.5;
-      it.ring.scale.setScalar(1 + it.hover * 0.06 * pulse);
+      const rs = 1 + it.hover * 0.06 * pulse;
+      it.ring.scale.set(rs, rs, rs);
       it.label.classList.toggle('hover', it.hover > 0.5);
 
-      // הדגל מתנופף
       if (it.model.flag) {
         const pos = it.model.flag.geometry.attributes.position;
         const base = it.model.flag.userData.base;
@@ -336,8 +420,7 @@ export class Specials {
         pos.needsUpdate = true;
       }
 
-      // מיקום השלט הצף על המסך
-      this._v.copy(it.group.position);
+      this._v.copy(it.center);
       this._v.y = it.model.height + 4;
       this._v.project(camera);
       const visible = this._v.z < 1 && Math.abs(this._v.x) < 1.2 && Math.abs(this._v.y) < 1.2;
@@ -345,7 +428,7 @@ export class Specials {
       if (visible) {
         const x = (this._v.x * 0.5 + 0.5) * width;
         const y = (-this._v.y * 0.5 + 0.5) * height;
-        const bob = Math.sin(t * 2 + it.group.position.x) * 4;
+        const bob = Math.sin(t * 2 + it.center.x) * 4;
         const s = 1 + it.hover * 0.15;
         it.label.style.transform = `translate(-50%, -100%) translate(${x}px, ${y + bob - 14}px) scale(${s})`;
       }
