@@ -10,6 +10,7 @@ import { Pins } from './pins.js';
 import { Cars } from './cars.js';
 import { OSMWorld, loadOSM } from './osm.js';
 import { Walk } from './walk.js';
+import { Life } from './life.js';
 import { generateLayout, drawLayout, fitImage, detectFromImage } from './ground.js';
 import { loadImage, loadFirstImage, toast, showModal, isMobile, clamp } from './util.js';
 
@@ -180,6 +181,7 @@ async function boot() {
   app.pins.build(places.neighborhood);
   app.search = new Search(searchItems);
   app.walk = new Walk(app);
+  app.life = new Life(app);
   app.enterSpecial = enterSpecial;
   buildPin();
   bindInput();
@@ -626,6 +628,7 @@ function animate() {
   app.checkHover();
   app.specials.update(dt, t, app.rig.camera, innerWidth, innerHeight);
   if (app.cars) app.cars.update(dt);
+  app.life.update(dt, t);
 
   const walking = app.walk.active;
   const target = walking ? app.walk.pos.clone().setY(0) : app.rig.controls.target;
