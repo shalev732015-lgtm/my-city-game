@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#7cc8ff">
+  <title>העיירה שלי</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- ===== מסך טעינה קרטוני ===== -->
+  <div id="loading">
+    <div class="sky">
+      <div class="sun"><div class="sun-rays"></div><div class="sun-face">◠‿◠</div></div>
+      <div class="cloud c1"></div>
+      <div class="cloud c2"></div>
+      <div class="cloud c3"></div>
+      <div class="hills"></div>
+      <div class="billboard">
+        <div class="billboard-board">
+          <div id="loading-title">העיירה שלי</div>
+          <div class="billboard-sub">עיירה אמיתית בתלת־ממד</div>
+        </div>
+        <div class="billboard-leg l"></div>
+        <div class="billboard-leg r"></div>
+      </div>
+      <div class="loading-bottom">
+        <div class="progress"><div id="progress-fill"></div></div>
+        <div id="loading-text">טוען את העיירה...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== המשחק ===== -->
+  <div id="app">
+    <canvas id="scene"></canvas>
+    <div id="labels"></div>
+
+    <div id="topbar">
+      <div id="logo">🏘️ <span id="game-title">העיירה שלי</span></div>
+      <div id="search-wrap">
+        <input id="search" type="search" placeholder="🔍 איפה הבית שלי?" autocomplete="off" enterkeyhint="search">
+        <ul id="search-results" hidden></ul>
+      </div>
+    </div>
+
+    <div id="side-buttons">
+      <button class="round-btn" id="btn-home" title="חזרה למבט על">🏠</button>
+      <button class="round-btn" id="btn-edit" title="עורך (E)">✏️</button>
+      <button class="round-btn" id="btn-help" title="עזרה">❓</button>
+    </div>
+
+    <div id="hint">👆 גרירה = הזזה · 🤏 צביטה/גלגלת = זום · ✌️ שתי אצבעות/קליק ימני = סיבוב · לחצו על מבנה מיוחד כדי להיכנס!</div>
+    <div id="toasts"></div>
+    <div id="fade"></div>
+
+    <!-- עורך -->
+    <div id="editor" hidden>
+      <div class="ed-head">
+        <b>✏️ מצב עריכה</b>
+        <span id="ed-count"></span>
+        <button class="ed-close" id="ed-close" title="סגור">✖</button>
+      </div>
+      <div class="ed-section">
+        <div class="ed-tools">
+          <button data-tool="house" class="active">🏠 בית</button>
+          <button data-tool="building">🏢 בניין</button>
+          <button data-tool="tree">🌳 עץ</button>
+          <button data-tool="erase">🧽 מחק</button>
+          <button data-tool="spot">📍 נקודה</button>
+          <button data-tool="special">⭐ הזז מבנה</button>
+        </div>
+        <div class="ed-row" id="ed-special-pick" hidden></div>
+        <div class="ed-row">
+          <label class="ed-check"><input type="checkbox" id="ed-brush"> 🖌️ מברשת (גרירה מציירת)</label>
+        </div>
+        <div class="ed-row">
+          <button id="ed-rot-l">⟲</button>
+          <span id="ed-rot">סיבוב: 0°</span>
+          <button id="ed-rot-r">⟳</button>
+          <select id="ed-size">
+            <option value="s">קטן</option>
+            <option value="m" selected>בינוני</option>
+            <option value="l">גדול</option>
+          </select>
+        </div>
+      </div>
+      <div class="ed-section ed-actions">
+        <button id="ed-save" class="primary">💾 שמור places.json</button>
+        <button id="ed-sat">🛰️ טען תצלום לווין מהמכשיר</button>
+        <button id="ed-detect">🤖 זיהוי גגות אוטומטי</button>
+        <button id="ed-gen">🏙️ עיר מצוירת אוטומטית</button>
+        <button id="ed-undo">↩️ בטל</button>
+        <button id="ed-restore" hidden>♻️ שחזר טיוטה</button>
+        <button id="ed-clear" class="danger">🧹 נקה הכל</button>
+      </div>
+      <div class="ed-tip" id="ed-tip">לחיצה על המפה מוסיפה. גרירה מזיזה את המצלמה (אלא אם המברשת פעילה).</div>
+      <input type="file" id="ed-file" accept="image/*" hidden>
+    </div>
+
+    <!-- מצב פנים -->
+    <div id="interior" hidden>
+      <div class="int-head">
+        <button id="int-exit" class="int-exit">🚪 יציאה</button>
+        <div id="int-title"></div>
+        <div id="int-counter"></div>
+      </div>
+      <div id="int-body">
+        <canvas id="pano"></canvas>
+        <img id="gallery-img" alt="">
+        <div id="int-msg"></div>
+        <div id="pano-hint">👆 גררו כדי להסתכל מסביב</div>
+        <button id="int-prev" class="int-arrow right" title="הקודמת">❯</button>
+        <button id="int-next" class="int-arrow left" title="הבאה">❮</button>
+      </div>
+      <div id="int-thumbs"></div>
+    </div>
+
+    <!-- חלון עזרה -->
+    <div id="modal" hidden>
+      <div class="modal-card">
+        <div id="modal-body"></div>
+        <button id="modal-ok" class="primary">הבנתי 👍</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // אם משהו נתקע בטעינה (למשל אין אינטרנט ל-Three.js) – הודעה ידידותית
+    window.__bootTimer = setTimeout(function () {
+      var t = document.getElementById('loading-text');
+      if (t) t.textContent = 'הטעינה לוקחת זמן... בדקו את החיבור לאינטרנט ונסו לרענן 🔄';
+    }, 20000);
+    window.addEventListener('error', function (e) {
+      var t = document.getElementById('loading-text');
+      if (t && document.getElementById('loading').style.display !== 'none') {
+        t.textContent = 'אופס! משהו השתבש בטעינה: ' + (e.message || '') ;
+      }
+    });
+  </script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
