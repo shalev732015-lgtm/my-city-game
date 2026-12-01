@@ -161,7 +161,7 @@ button { font-family: inherit; cursor: pointer; }
 }
 .round-btn:nth-child(2) { background: linear-gradient(#a8dcff, #4fb3ff); box-shadow: 0 4px 0 #2a7fc0, var(--shadow); }
 .round-btn#btn-night { background: linear-gradient(#b9a8ff, #6c5ce7); box-shadow: 0 4px 0 #4834d4, var(--shadow); }
-.round-btn:nth-child(4) { background: linear-gradient(#b8f0b0, #5cc26b); box-shadow: 0 4px 0 #3a8f45, var(--shadow); }
+#btn-help { background: linear-gradient(#b8f0b0, #5cc26b); box-shadow: 0 4px 0 #3a8f45, var(--shadow); }
 .round-btn:active { transform: translateY(3px) scale(.95); }
 .round-btn.on { outline: 4px solid #ff6b35; }
 
@@ -365,6 +365,28 @@ body.editing .nb-pin { cursor: grab; }
 .sat-pad button { flex: 1; }
 #ed-sat-info { font-size: 11px; color: #607088; direction: ltr; justify-content: flex-end; }
 
+.round-btn#btn-walk { background: linear-gradient(#ffc2d4, #ff6b9a); box-shadow: 0 4px 0 #d63d6c, var(--shadow); }
+#joystick {
+  position: fixed; right: 22px; bottom: max(26px, env(safe-area-inset-bottom)); width: 130px; height: 130px;
+  border-radius: 50%; background: rgba(255,255,255,.28); border: 4px solid rgba(255,255,255,.75);
+  box-shadow: var(--shadow); z-index: 11; display: none; touch-action: none;
+  align-items: center; justify-content: center;
+}
+#joy-knob {
+  width: 56px; height: 56px; border-radius: 50%; background: linear-gradient(#fff, #dfe9f5);
+  box-shadow: 0 4px 0 #9fb3c8; pointer-events: none;
+}
+body.walking #joystick { display: flex; }
+@media (pointer: fine) { body.walking #joystick { display: none; } }
+#walk-enter {
+  position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 12;
+  border: 4px solid #fff; border-radius: 26px; padding: 12px 22px; font: 800 18px 'Rubik', sans-serif;
+  background: linear-gradient(#ffb36b, #ff8a3d); color: #fff; box-shadow: 0 5px 0 #c45f1c, var(--shadow);
+  animation: pop .35s ease;
+}
+body.walking #hint, body.walking #btn-edit { display: none; }
+body.walking .place-label .enter { display: none; }
+
 /* ===== טלפון ===== */
 @media (max-width: 700px) {
   #topbar { flex-direction: column; align-items: stretch; gap: 8px; }
@@ -382,4 +404,5 @@ body.editing .nb-pin { cursor: grab; }
   .round-btn { width: 48px; height: 48px; font-size: 21px; }
   .int-arrow { width: 46px; height: 46px; font-size: 20px; }
   body.editing #side-buttons { bottom: calc(46vh + 10px); }
+  #walk-enter { bottom: 180px; font-size: 16px; padding: 10px 16px; }
 }

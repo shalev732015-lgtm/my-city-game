@@ -9,6 +9,7 @@ import { Editor } from './editor.js';
 import { Pins } from './pins.js';
 import { Cars } from './cars.js';
 import { OSMWorld, loadOSM } from './osm.js';
+import { Walk } from './walk.js';
 import { generateLayout, drawLayout, fitImage, detectFromImage } from './ground.js';
 import { loadImage, loadFirstImage, toast, showModal, isMobile, clamp } from './util.js';
 
@@ -78,7 +79,7 @@ async function boot() {
   scene.fog = new THREE.Fog('#bfe6ff', 600, 2000);
   app.scene = scene;
 
-  const hemi = new THREE.HemisphereLight('#dff1ff', '#6fa85a', 1.5);
+  const hemi = new THREE.HemisphereLight('#dff1ff', '#b3ad98', 1.5);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff3d6', 2.4);
   sun.castShadow = true;
@@ -178,6 +179,8 @@ async function boot() {
   app.pins = new Pins(app);
   app.pins.build(places.neighborhood);
   app.search = new Search(searchItems);
+  app.walk = new Walk(app);
+  app.enterSpecial = enterSpecial;
   buildPin();
   bindInput();
 
@@ -380,6 +383,15 @@ let busy = false;
 let savedCam = null;
 async function enterSpecial(item) {
   if (busy || app.interior.open || app.editor.active) return;
+  if (app.walk?.active) {
+    // בהליכה: נכנסים ישר פנימה, בלי מעוף
+    document.getElementById('fade').classList.add('on');
+    await new Promise((r) => setTimeout(r, 450));
+    document.getElementById('labels').style.display = 'none';
+    app.interior.enter(item.spec);
+    setTimeout(() => document.getElementById('fade').classList.remove('on'), 150);
+    return;
+  }
   busy = true;
   app.specials.setHover(item);
   savedCam = app.rig.getState();
@@ -397,6 +409,7 @@ async function enterSpecial(item) {
 }
 
 async function exitSpecial() {
+  if (app.walk?.active) { document.getElementById('labels').style.display = ''; return; }
   busy = true;
   document.getElementById('labels').style.display = '';
   const st = savedCam || { target: new THREE.Vector3(), radius: homeRadius(), phi: 0.82, theta: 0.5 };
@@ -437,7 +450,7 @@ function searchItems() {
     items.push({
       name: it.spec.name, icon: it.spec.icon, kind: 'מבנה מיוחד', aliases: it.spec.aliases, priority: it.spec.id === 'home' ? 20 : 10,
       go: async () => {
-        await app.rig.flyTo(it.center.clone(), { radius: Math.max(it.model.radius * 4, 170), phi: 0.75 });
+        await goTo(it.center.clone(), { radius: Math.max(it.model.radius * 4, 170), phi: 0.75 });
         app.specials.setHover(it);
         setTimeout(() => { if (app.specials.hovered === it) app.specials.setHover(null); }, 3500);
       },
@@ -447,7 +460,7 @@ function searchItems() {
     items.push({
       name: n.name, icon: '📷', kind: 'מקום בשכונה', priority: 8,
       go: async () => {
-        await app.rig.flyTo(new THREE.Vector3((n.u - 0.5) * app.W, 0, (n.v - 0.5) * app.H), { radius: 110, phi: 0.9 });
+        await goTo(new THREE.Vector3((n.u - 0.5) * app.W, 0, (n.v - 0.5) * app.H), { radius: 110, phi: 0.9 });
         app.pins.pulse(n);
       },
     });
@@ -458,7 +471,7 @@ function searchItems() {
       go: async () => {
         const x = (s.u - 0.5) * app.W, z = (s.v - 0.5) * app.H;
         showPin(x, z, s.name);
-        await app.rig.flyTo(new THREE.Vector3(x, 0, z), { radius: 80, phi: 0.9 });
+        await goTo(new THREE.Vector3(x, 0, z), { radius: 80, phi: 0.9 });
       },
     });
   }
@@ -469,7 +482,7 @@ function searchItems() {
       name, icon: '🛣️', kind: 'רחוב', aliases: [st.name],
       go: async () => {
         showPin(st.x, st.z, name);
-        await app.rig.flyTo(new THREE.Vector3(st.x, 0, st.z), { radius: 130, phi: 0.85 });
+        await goTo(new THREE.Vector3(st.x, 0, st.z), { radius: 130, phi: 0.85 });
       },
     });
   }
@@ -480,7 +493,7 @@ function searchItems() {
         name: p.name, icon: '📌', kind: 'מקום',
         go: async () => {
           showPin(p.x, p.z, p.name);
-          await app.rig.flyTo(new THREE.Vector3(p.x, 0, p.z), { radius: 100, phi: 0.9 });
+          await goTo(new THREE.Vector3(p.x, 0, p.z), { radius: 100, phi: 0.9 });
         },
       });
     }
@@ -493,10 +506,17 @@ function searchItems() {
 }
 
 // מרחק "מבט על" – בטלפון לאורך צריך להתרחק יותר
+// בהליכה – קופצים למקום במקום לעוף אליו
+function goTo(target, opts) {
+  if (app.walk?.active) { app.walk.teleport(target.x, target.z, target.x, target.z); return Promise.resolve(); }
+  return app.rig.flyTo(target, opts);
+}
+
 function homeRadius() {
   return Math.max(app.W, app.H) * 0.7 * (innerWidth < innerHeight ? 1.5 : 1);
 }
 function goHome() {
+  if (app.walk?.active) app.walk.stop();
   app.rig.flyTo(new THREE.Vector3(0, 0, 0), { radius: homeRadius(), phi: 0.82 });
 }
 
@@ -523,7 +543,7 @@ function bindInput() {
   });
   c.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') hoverPending = e; });
   app.checkHover = () => {
-    if (!hoverPending || busy || app.editor.active) return;
+    if (!hoverPending || busy || app.editor.active || app.walk.active) return;
     setRay(hoverPending);
     const item = app.specials.pick(raycaster);
     if (item !== app.specials.hovered) app.specials.setHover(item);
@@ -533,12 +553,12 @@ function bindInput() {
   c.addEventListener('contextmenu', (e) => e.preventDefault());
 
   document.getElementById('btn-home').addEventListener('click', goHome);
-  document.getElementById('btn-edit').addEventListener('click', () => app.editor.toggle());
+  document.getElementById('btn-edit').addEventListener('click', () => { if (!app.walk.active) app.editor.toggle(); });
   document.getElementById('btn-help').addEventListener('click', showHelp);
   document.getElementById('btn-night').addEventListener('click', () => setNight(!app.night));
   addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || app.interior.open) return;
-    if (e.key === 'e' || e.key === 'E' || e.key === 'ק') app.editor.toggle();
+    if ((e.key === 'e' || e.key === 'E' || e.key === 'ק') && !app.walk.active) app.editor.toggle();
     if (e.key === 'Escape' && app.editor.active) app.editor.toggle(false);
     if (e.key === 'h' || e.key === 'H' || e.key === 'י') goHome();
     if (e.key === 'n' || e.key === 'N' || e.key === 'מ') setNight(!app.night);
@@ -601,14 +621,15 @@ function animate() {
     app.interior.update(dt);
     return;
   }
-  app.rig.update(dt);
+  if (app.walk.active) app.walk.update(dt); else app.rig.update(dt);
   updateDayNight(dt);
   app.checkHover();
   app.specials.update(dt, t, app.rig.camera, innerWidth, innerHeight);
   if (app.cars) app.cars.update(dt);
 
-  const target = app.rig.controls.target;
-  const radius = app.rig.camera.position.distanceTo(target);
+  const walking = app.walk.active;
+  const target = walking ? app.walk.pos.clone().setY(0) : app.rig.controls.target;
+  const radius = walking ? 60 : app.rig.camera.position.distanceTo(target);
   app.pins.update(app.rig.camera, innerWidth, innerHeight, radius);
 
   // הצל עוקב אחרי המצלמה, כדי שיהיה חד
@@ -622,8 +643,8 @@ function animate() {
   }
   app.sun.position.copy(target).addScaledVector(app.sunDir, 600);
   app.sun.target.position.copy(target);
-  app.scene.fog.near = radius * 1.3;
-  app.scene.fog.far = radius * 4 + 400;
+  app.scene.fog.near = walking ? 150 : radius * 1.3;
+  app.scene.fog.far = walking ? 900 : radius * 4 + 400;
 
   // סיכה קופצת
   const p = app.pin;

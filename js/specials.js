@@ -435,7 +435,8 @@ export class Specials {
       this._v.copy(it.center);
       this._v.y = it.model.height + 4;
       this._v.project(camera);
-      const visible = this._v.z < 1 && Math.abs(this._v.x) < 1.2 && Math.abs(this._v.y) < 1.2;
+      const far = this.app.walk?.active && Math.hypot(it.center.x - camera.position.x, it.center.z - camera.position.z) > it.model.radius + 120;
+      const visible = !far && this._v.z < 1 && Math.abs(this._v.x) < 1.2 && Math.abs(this._v.y) < 1.2;
       it.label.style.display = visible ? '' : 'none';
       if (visible) {
         const x = (this._v.x * 0.5 + 0.5) * width;

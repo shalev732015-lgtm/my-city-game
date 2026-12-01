@@ -51,8 +51,10 @@ export class Pins {
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* לא נורא */ }
     });
     el.addEventListener('pointermove', (e) => {
-      if (!down || !this.app.editor.active) return;
-      if (!dragging && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) {
+      if (!down) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) down.moved = true;
+      if (!this.app.editor.active) return;
+      if (!dragging && down.moved) {
         dragging = true;
         this.app.editor.snapshot();
       }
@@ -67,7 +69,7 @@ export class Pins {
     });
     el.addEventListener('pointerup', () => {
       if (dragging) this.app.editor.changed();
-      else if (down) this.openPhoto(item.place);
+      else if (down && !down.moved) this.openPhoto(item.place);
       down = null; dragging = false;
     });
   }
@@ -93,7 +95,9 @@ export class Pins {
     for (const it of this.items) {
       const [x, z] = this.world(it.place);
       this._v.set(x, 6, z).project(camera);
-      const vis = this._v.z < 1 && Math.abs(this._v.x) < 1.1 && Math.abs(this._v.y) < 1.1;
+      // בהליכה מציגים רק סיכות קרובות (שלא ייראו דרך בניינים)
+      const far = this.app.walk?.active && Math.hypot(x - camera.position.x, z - camera.position.z) > 80;
+      const vis = !far && this._v.z < 1 && Math.abs(this._v.x) < 1.1 && Math.abs(this._v.y) < 1.1;
       it.el.style.display = vis ? '' : 'none';
       if (!vis) continue;
       it.el.classList.toggle('named', showNames);
